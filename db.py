@@ -1,0 +1,62 @@
+import os
+from contextlib import closing
+
+import psycopg2
+import psycopg2.extras
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS series (
+  id SERIAL PRIMARY KEY,
+  name TEXT UNIQUE NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS episodes (
+  id SERIAL PRIMARY KEY,
+  series_id INT NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  script TEXT NOT NULL,
+  duration_s REAL,
+  published_at TIMESTAMPTZ,
+  features JSONB NOT NULL DEFAULT '{}',
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS snapshots (
+  id SERIAL PRIMARY KEY,
+  episode_id INT NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
+  label TEXT,
+  taken_at TIMESTAMPTZ DEFAULT now(),
+  views INT, likes INT, comments INT, shares INT, saves INT,
+  avg_watch_s REAL, full_watch_pct REAL, new_followers INT, fyp_pct REAL,
+  retention JSONB NOT NULL DEFAULT '[]',
+  raw JSONB
+);
+CREATE INDEX IF NOT EXISTS snapshots_episode_idx ON snapshots(episode_id);
+"""
+
+
+def connect():
+    conn = psycopg2.connect(os.environ["DATABASE_URL"])
+    conn.autocommit = True
+    return conn
+
+
+def init():
+    with closing(connect()) as conn, conn.cursor() as cur:
+        cur.execute("SELECT pg_advisory_lock(827301)")
+        try:
+            cur.execute(SCHEMA)
+        finally:
+            cur.execute("SELECT pg_advisory_unlock(827301)")
+
+
+def query(sql, params=(), one=False):
+    with closing(connect()) as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute(sql, params)
+        if cur.description is None:
+            return None
+        rows = cur.fetchall()
+        return (rows[0] if rows else None) if one else rows
+
+
+def json_(value):
+    return psycopg2.extras.Json(value)

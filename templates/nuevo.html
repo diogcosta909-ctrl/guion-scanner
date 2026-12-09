@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block body %}
+<form method="post" class="card">
+  <label>Serie</label>
+  <input name="series" list="series" required value="{{ request.form.get('series','') }}">
+  <datalist id="series">{% for s in series %}<option value="{{ s }}">{% endfor %}</datalist>
+  <label>Título del episodio</label>
+  <input name="title" required value="{{ request.form.get('title','') }}">
+  <label>Duración real en segundos (opcional)</label>
+  <input name="duration_s" inputmode="decimal" value="{{ request.form.get('duration_s','') }}">
+  <label>Publicado el (opcional)</label>
+  <input name="published_at" type="datetime-local" value="{{ request.form.get('published_at','') }}">
+  <label>Guion (formato «L01 Personaje: texto»)</label>
+  <textarea name="script" required>{{ request.form.get('script','') }}</textarea>
+  <button>Guardar y analizar</button>
+</form>
+{% endblock %}

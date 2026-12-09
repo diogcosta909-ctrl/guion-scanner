@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block body %}
+{% set f = ep.features %}{% set t = f.timing or {} %}{% set ai = f.ai or {} %}
+<div class="card">
+  <b>{{ ep.title }}</b>
+  <div class="mut">{{ ep.series }} · publicado {{ ep.published_at|local }}</div>
+  <div class="grid">
+    <div><small>Duración</small>{{ f.duration_s|num(0) }} s{% if f.duration_source == 'estimada' %}*{% endif %}</div>
+    <div><small>Líneas</small>{{ f.n_lines|num }}</div>
+    <div><small>Palabras</small>{{ f.n_words|num }}</div>
+    <div><small>Gancho</small>{{ ai.hook_type or '—' }}</div>
+    <div><small>Giro en</small>{{ t.reveal_t|num(0) }}{% if t.reveal_t is not none %} s{% endif %}</div>
+    <div><small>Lección</small>{{ t.lesson_s|num(0) }}{% if t.lesson_s is not none %} s{% endif %}</div>
+    <div><small>Gags</small>{{ t.gag_s|num(0) }}{% if t.gag_s is not none %} s{% endif %}</div>
+    <div><small>Dilema en</small>{{ t.dilema_t|num(0) }}{% if t.dilema_t is not none %} s{% endif %}</div>
+    <div><small>Dilema</small>{{ ai.dilema_type or '—' }}</div>
+  </div>
+  {% if ai.notes %}<p class="mut">{{ ai.notes }}</p>{% endif %}
+  <form method="post" action="{{ url_for('reanalizar', eid=ep.id) }}"><button style="background:var(--line);color:var(--tx)">Reanalizar guion</button></form>
+</div>
+
+{% for s in ep.snapshots %}
+<div class="card">
+  <b>Analíticas · {{ s.label }}</b> <span class="mut">{{ s.taken_at|local }}</span>
+  <div class="grid">
+    <div><small>Vistas</small>{{ s.views|num }}</div>
+    <div><small>Me gusta</small>{{ s.likes|num }}</div>
+    <div><small>Comentarios</small>{{ s.comments|num }}</div>
+    <div><small>Compartidos</small>{{ s.shares|num }}</div>
+    <div><small>Guardados</small>{{ s.saves|num }}</div>
+    <div><small>Seguidores</small>{{ s.new_followers|num }}</div>
+    <div><small>Prom. visto</small>{{ s.avg_watch_s|num(1) }}</div>
+    <div><small>Completo %</small>{{ s.full_watch_pct|num(1) }}</div>
+    <div><small>Para ti %</small>{{ s.fyp_pct|num(1) }}</div>
+  </div>
+  {% if s.retention %}
+  <table><tr><th>Segundo</th><th>Retención</th></tr>
+  {% for p in s.retention %}<tr><td>{{ p.t }} s</td><td>{{ p.pct|num(0) }} %</td></tr>{% endfor %}</table>
+  {% endif %}
+</div>
+{% endfor %}
+
+<form method="post" action="{{ url_for('analitica', eid=ep.id) }}" enctype="multipart/form-data" class="card">
+  <b>Subir analíticas</b>
+  <label>Capturas (métricas y retención, hasta 6)</label>
+  <input type="file" name="capturas" accept="image/*" multiple required>
+  <label>Momento</label>
+  <select name="label"><option>24h</option><option>72h</option><option>otro</option></select>
+  <button>Leer y guardar</button>
+</form>
+
+<div class="card"><b>Guion</b><pre>{{ ep.script }}</pre></div>
+{% endblock %}

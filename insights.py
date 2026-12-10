@@ -1,6 +1,10 @@
+import math
 import statistics
+from zoneinfo import ZoneInfo
 
 import db
+
+TZ = ZoneInfo("Europe/Andorra")
 
 NUM_FEATURES = {
     "reveal_t": "momento del giro (s)",
@@ -8,9 +12,18 @@ NUM_FEATURES = {
     "gag_s": "duración de los gags (s)",
     "duration_s": "duración del vídeo (s)",
     "n_words": "nº de palabras",
+    "title_len": "longitud del título",
 }
-CAT_FEATURES = {"hook_type": "tipo de gancho", "dilema_type": "tipo de dilema", "open_loop": "misterio abierto"}
+CAT_FEATURES = {
+    "hook_type": "tipo de gancho", "dilema_type": "tipo de dilema", "open_loop": "misterio abierto",
+    "series": "serie", "franja": "hora de publicación", "finde": "día de publicación",
+    "dur_tramo": "duración", "title_q": "título con pregunta", "title_num": "título con número",
+    "title_fmt": "formato del título",
+}
 OUTCOMES = {
+    "views": "vistas",
+    "like_rate": "me gusta por 100 vistas",
+    "share_rate": "compartidos por 100 vistas",
     "ret14": "retención a los 14 s",
     "ret27": "retención a los 27 s",
     "full_watch_pct": "% que lo ve completo",
@@ -68,12 +81,39 @@ def rows():
     return out
 
 
+def franja(dt):
+    if not dt:
+        return None
+    h = dt.astimezone(TZ).hour
+    return "madrugada (0-6 h)" if h < 6 else "mañana (6-12 h)" if h < 12 else "tarde (12-18 h)" if h < 18 else "noche (18-24 h)"
+
+
 def feature_value(row, key):
     f = row.get("features") or {}
     if key in ("duration_s", "n_words"):
-        return f.get(key)
+        return f.get(key) if f.get(key) is not None else (row.get("ep_duration") if key == "duration_s" else None)
     if key in ("reveal_t", "lesson_s", "gag_s"):
         return (f.get("timing") or {}).get(key)
+    title = row.get("title") or ""
+    when = row.get("published_at") or row.get("created_at")
+    if key == "title_len":
+        return len(title)
+    if key == "series":
+        return row.get("series")
+    if key == "franja":
+        return franja(when)
+    if key == "finde":
+        return None if not when else ("fin de semana" if when.astimezone(TZ).weekday() >= 5 else "entre semana")
+    if key == "dur_tramo":
+        d = row.get("ep_duration") or f.get("duration_s")
+        return None if not d else "hasta 45 s" if d < 45 else "45-70 s" if d < 70 else "70-100 s" if d < 100 else "más de 100 s"
+    if key == "title_q":
+        return "sí" if "?" in title or "¿" in title else "no"
+    if key == "title_num":
+        return "sí" if any(c.isdigit() for c in title.split("(")[0]) else "no"
+    if key == "title_fmt":
+        low = title.lower()
+        return "con «Parte»" if "parte" in low else "con «Día»" if "día" in low or "dia" in low else "sin numerar"
     return (f.get("ai") or {}).get(key)
 
 
@@ -91,16 +131,22 @@ def confidence(n):
     return "firme" if n >= 20 else "probable" if n >= 10 else "hipótesis" if n >= 5 else "débil"
 
 
+def _fmt(ok, v):
+    return f"{v:.0f}" if ok in ("views", "ret14", "ret27") else f"{v:.1f}"
+
+
 def generate_insights(data):
     out = []
     for fk, flabel in NUM_FEATURES.items():
         for ok, olabel in OUTCOMES.items():
             pairs = [(feature_value(r, fk), r["m"].get(ok)) for r in data]
-            pairs = [(x, y) for x, y in pairs if x is not None and y is not None]
-            r_ = pearson([p[0] for p in pairs], [p[1] for p in pairs]) if pairs else None
-            if r_ is not None and abs(r_) >= 0.5:
-                out.append({"text": f"{flabel}: a mayor valor, {olabel} {'sube' if r_ > 0 else 'baja'} "
-                                    f"(r={r_:+.2f}, {len(pairs)} vídeos)", "n": len(pairs), "score": abs(r_)})
+            pairs = [(x, y) for x, y in pairs if x is not None and y is not None and (ok != "views" or y > 0)]
+            ys = [math.log10(p[1]) if ok == "views" else p[1] for p in pairs]
+            r_ = pearson([p[0] for p in pairs], ys) if pairs else None
+            if r_ is not None and abs(r_) >= max(0.3, 2 / math.sqrt(len(pairs))):
+                out.append({"feat": fk, "score": abs(r_) * 1.1, "n": len(pairs),
+                            "text": f"{flabel}: a mayor valor, {olabel} {'sube' if r_ > 0 else 'baja'} "
+                                    f"(r={r_:+.2f}, {len(pairs)} vídeos)"})
     for fk, flabel in CAT_FEATURES.items():
         for ok, olabel in OUTCOMES.items():
             groups = {}
@@ -108,17 +154,23 @@ def generate_insights(data):
                 v, y = feature_value(r, fk), r["m"].get(ok)
                 if v is not None and y is not None:
                     groups.setdefault(str(v), []).append(y)
-            groups = {g: ys for g, ys in groups.items() if len(ys) >= 2}
+            groups = {g: ys for g, ys in groups.items() if len(ys) >= 3}
             total = sum(len(ys) for ys in groups.values())
-            if len(groups) < 2 or total < 4:
+            if len(groups) < 2 or total < 6:
                 continue
-            means = {g: statistics.fmean(ys) for g, ys in groups.items()}
+            means = {g: statistics.median(ys) for g, ys in groups.items()}
             hi, lo = max(means.values()), min(means.values())
-            if hi - lo >= max(5, 0.2 * abs(hi)):
-                txt = ", ".join(f"{g} {m:.0f} (n={len(groups[g])})" for g, m in sorted(means.items(), key=lambda kv: -kv[1]))
-                out.append({"text": f"{flabel} → {olabel}: {txt}", "n": total, "score": (hi - lo) / (abs(hi) or 1)})
+            if hi > 0 and hi - lo >= 0.25 * hi:
+                txt = ", ".join(f"{g}: {_fmt(ok, m)} (n={len(groups[g])})" for g, m in sorted(means.items(), key=lambda kv: -kv[1]))
+                out.append({"feat": fk, "n": total, "conf_n": min(len(ys) for ys in groups.values()) * 2, "score": min((hi - lo) / hi, 1) * 0.8 * min(1, total / 15),
+                            "text": f"{flabel} → {olabel} (mediana): {txt}"})
     out.sort(key=lambda i: -i["score"])
-    return out[:12]
+    kept, per = [], {}
+    for i in out:
+        if per.get(i["feat"], 0) < 2:
+            per[i["feat"]] = per.get(i["feat"], 0) + 1
+            kept.append(i)
+    return kept[:14]
 
 
 def refresh_auto_rules():
@@ -126,7 +178,7 @@ def refresh_auto_rules():
     db.query("DELETE FROM rules WHERE source = 'auto'")
     for i in found:
         db.query("INSERT INTO rules(text, source, evidence_n, confidence) VALUES (%s, 'auto', %s, %s)",
-                 (i["text"], i["n"], confidence(i["n"])))
+                 (i["text"], i["n"], confidence(min(i.get("conf_n", i["n"]), 19))))
     return len(found)
 
 
@@ -143,3 +195,38 @@ def best_worst(data):
     scored = [r for r in data if r["m"].get("full_watch_pct") is not None]
     scored.sort(key=lambda r: -r["m"]["full_watch_pct"])
     return scored
+
+
+def coverage(data):
+    """Qué le falta a cada vídeo: guion, media vista, % completo y curva de retención."""
+    out = {"total": len(data), "script": 0, "avg": 0, "full": 0, "curve": 0, "complete": 0}
+    for r in data:
+        miss = missing(r)
+        out["script"] += "guion" not in miss
+        out["avg"] += "media" not in miss
+        out["full"] += "completo" not in miss
+        out["curve"] += "curva" not in miss
+        out["complete"] += not miss
+    return out
+
+
+def missing(r):
+    miss = []
+    if not (r.get("script") or "").strip():
+        miss.append("guion")
+    if r.get("avg_watch_s") is None:
+        miss.append("media")
+    if r.get("full_watch_pct") is None:
+        miss.append("completo")
+    if len(r.get("retention") or []) < 3:
+        miss.append("curva")
+    return miss
+
+
+def group_median(data, key, ok="views", minimum=2):
+    groups = {}
+    for r in data:
+        g, y = feature_value(r, key), r["m"].get(ok)
+        if g is not None and y is not None:
+            groups.setdefault(str(g), []).append(y)
+    return sorted(((g, statistics.median(ys), len(ys)) for g, ys in groups.items() if len(ys) >= minimum), key=lambda t: -t[1])

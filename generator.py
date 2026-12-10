@@ -124,9 +124,9 @@ def write_rules():
     if len(data) < 2:
         raise ValueError("Hacen falta al menos 2 episodios con analíticas")
     table = []
-    for r in data[:40]:
+    for r in data[:70]:
         f = r["features"] or {}
-        table.append({"titulo": r["title"], "duracion_s": f.get("duration_s"), "timing": f.get("timing"),
+        table.append({"titulo": r["title"], "serie": r["series"], "hora": insights.franja(r["published_at"]), "duracion_s": f.get("duration_s"), "timing": f.get("timing"),
                       "ai": {k: (f.get("ai") or {}).get(k) for k in ("hook_type", "dilema_type", "open_loop")},
                       "metricas": {k: (round(v, 1) if isinstance(v, float) else v) for k, v in r["m"].items() if v is not None}})
     auto = [i["text"] for i in insights.generate_insights(data)]

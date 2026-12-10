@@ -1,12 +1,20 @@
 {% extends "base.html" %}{% block body %}
 <h1>Playbook</h1>
-<div class="card"><p class="sub" style="margin-top:0">Reglas aprendidas de tus vídeos ({{ n }} con analíticas). Con pocos vídeos son hipótesis, no verdades: la confianza sube con el número de episodios.</p>
-<div class="row"><form method="post" action="{{ url_for('playbook_recalcular') }}"><button class="btn sec sm">🔄 Recalcular patrones</button></form>
+<div class="card"><p class="sub" style="margin-top:0">Lo que se aprende de tus vídeos. Con pocos datos son hipótesis, no verdades: la confianza sube con el número de vídeos.</p>
+<div class="cov"><div><b>{{ cov.views }}</b>con vistas</div><div><b>{{ cov.script }}</b>con guion</div><div><b>{{ cov.full }}</b>con % completo</div><div><b>{{ cov.curve }}</b>con curva</div></div>
+<p class="sub">Con las vistas ya salen reglas de título, hora, duración y serie. Con el guion analizado, de gancho y giro. Con la curva, de retención.
+<a href="{{ url_for('pendientes') }}">Completar datos →</a></p>
+<div class="row"><form method="post" action="{{ url_for('playbook_recalcular') }}"><button class="btn sec sm">🔄 Recalcular</button></form>
 <a class="btn sec sm" href="{{ url_for('precision') }}">📈 Predictor</a>
 <form method="post" action="{{ url_for('playbook_claude') }}" data-busy="Claude está pensando…"><button class="btn sm">🧠 Redactar con Claude</button></form></div></div>
-<div class="card">{% for r in rules %}<div class="rule {{ '' if r.active else 'off' }}"><div>{{ r.text }}<div class="sub">{{ {'auto':'automática','claude':'Claude','manual':'mía'}[r.source] }} · {{ r.evidence_n }} vídeos</div></div>
+{% for src,title,hint in [('manual','Mis reglas',''),('claude','Redactadas por Claude','Interpretan los patrones de abajo.'),('auto','Patrones detectados','Calculados con tus números; cada uno indica cuántos vídeos lo respaldan.')] %}
+{% set group = rules|selectattr('source','equalto',src)|list %}{% if group %}<h2 style="font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);margin:18px 0 4px">{{ title }}</h2>{% if hint %}<p class="sub" style="margin:0 0 8px">{{ hint }}</p>{% endif %}
+<div class="card">{% for r in group %}<div class="rule {{ '' if r.active else 'off' }}"><div>{{ r.text }}<div class="sub">{{ r.evidence_n }} vídeos</div></div>
 <span class="pill {{ r.confidence }}">{{ r.confidence }}</span>
 <form method="post" action="{{ url_for('playbook_toggle', rid=r.id) }}"><button class="btn sec sm">{{ '⏸' if r.active else '▶' }}</button></form>
-<form method="post" action="{{ url_for('playbook_borrar', rid=r.id) }}"><button class="btn red sm">✕</button></form></div>
-{% else %}<div class="empty">Aún no hay reglas. Se crean solas cuando haya varios episodios con analíticas.</div>{% endfor %}</div>
+<form method="post" action="{{ url_for('playbook_borrar', rid=r.id) }}"><button class="btn red sm">✕</button></form></div>{% endfor %}</div>{% endif %}{% endfor %}
+{% if not rules %}<div class="card empty">Aún no hay patrones claros. Sube más datos o recalcula.</div>{% endif %}
+{% if top %}<h2 style="font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);margin:18px 0 4px">Más y menos vistos</h2>
+<div class="card">{% for e in top %}<a class="ldr" href="{{ url_for('episodio', eid=e.id) }}"><span>🏆 {{ e.title[:48] }}</span><b>{{ e.views|num }}</b></a>{% endfor %}
+{% for e in bottom %}<a class="ldr" href="{{ url_for('episodio', eid=e.id) }}"><span>🔻 {{ e.title[:48] }}</span><b>{{ e.views|num }}</b></a>{% endfor %}</div>{% endif %}
 <form class="card" method="post" action="{{ url_for('playbook_regla') }}"><label>Añadir regla propia</label><input name="text" placeholder="Ej.: el giro siempre antes del segundo 12"><p><button class="btn sm">Añadir</button></p></form>{% endblock %}

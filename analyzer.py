@@ -168,7 +168,9 @@ Responde SOLO con un JSON con estas claves. Pon null en lo que no se vea con cla
 - full_watch_pct: porcentaje que vio el vídeo completo
 - fyp_pct: porcentaje de tráfico de "Para ti"
 - duration_s: duración del vídeo en segundos si se ve
-- retention: lista de {"t": segundo, "pct": porcentaje} con CADA punto que se lea en la captura (por ejemplo "0:14 53%" -> {"t":14,"pct":53}); lista vacía si no hay"""
+- retention: lista de {"t": segundo, "pct": porcentaje}. Incluye CADA punto con etiqueta (por ejemplo "0:14 53%" -> {"t":14,"pct":53}).
+  Si hay un gráfico de retención sin todas las etiquetas, lee la curva con los ejes cada 2 segundos aproximadamente (porcentaje entero) y empieza en t=0. Lista vacía si no hay gráfico.
+  Si hay varias capturas, une los puntos sin repetir segundos."""
 
 
 def _prepare_image(data):
@@ -187,7 +189,7 @@ def extract_analytics(images):
         for d in images
     ]
     content.append({"type": "text", "text": "Extrae los datos de estas capturas."})
-    raw = _ask(ANALYTICS_SYSTEM, content)
+    raw = _ask(ANALYTICS_SYSTEM, content, max_tokens=3500)
     data = {k: to_int(raw.get(k)) for k in ("views", "likes", "comments", "shares", "saves", "new_followers")}
     data.update({k: to_num(raw.get(k)) for k in ("full_watch_pct", "fyp_pct")})
     data.update({k: to_seconds(raw.get(k)) for k in ("avg_watch_s", "duration_s")})

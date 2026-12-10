@@ -9,3 +9,10 @@ const cmp=document.getElementById('cmp');
 if(cmp){const f=()=>{const n=document.querySelectorAll('.chk:checked').length;cmp.disabled=n<2||n>5;cmp.textContent=n>1?`Comparar (${n})`:'Comparar'};
 document.addEventListener('change',f);f()}
 document.querySelectorAll('form[data-busy]').forEach(f=>f.addEventListener('submit',()=>{const b=f.querySelector('button[type=submit],button:not([type])');if(b){b.disabled=true;b.textContent=f.dataset.busy}}));
+
+if(location.hash.length>1){try{const t=document.querySelector(location.hash);if(t&&t.tagName=='DETAILS')t.open=true}catch(_){}}
+(function(){const ch=[...document.querySelectorAll('.chips[data-tabs] a')];if(!ch.length)return;
+const secs=[...document.querySelectorAll('.sec')];
+const show=()=>{let id=(location.hash||'#resumen').slice(1);if(!secs.some(s=>s.id==id))id='resumen';
+secs.forEach(s=>s.classList.toggle('on',s.id==id));ch.forEach(c=>c.classList.toggle('on',c.getAttribute('href')=='#'+id))};
+window.addEventListener('hashchange',()=>{show();window.scrollTo(0,0)});show()})();

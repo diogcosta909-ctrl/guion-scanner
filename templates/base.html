@@ -1,13 +1,13 @@
 <!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b0d12"><title>{% block title %}Guion Scanner{% endblock %}</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head><body>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"><script>document.documentElement.className="js"</script></head><body>
 <div class="top"><a class="logo" href="{{ url_for('panel') }}">guion<b>·</b>scanner</a>
 <span class="row"><a class="gear" href="{{ url_for('series_page') }}" title="Series">📚</a><a class="gear" href="{{ url_for('ajustes') }}" title="Ajustes">⚙</a></span></div>
 <div class="wrap">
 {% for m in get_flashed_messages() %}<div class="flash">{{ m }}</div>{% endfor %}
 {% block body %}{% endblock %}</div>
 <nav class="tabbar">
-{% for ep,ic,lb in [('panel','📊','Panel'),('episodios','🎬','Episodios'),('nuevo','＋','Nuevo'),('generar','✨','Generar'),('playbook','🧠','Playbook')] %}
-<a href="{{ url_for(ep) }}" class="{{ 'on' if current==ep or (ep=='episodios' and current in ('episodio','comparar')) or (ep=='generar' and current=='generacion') }}"><i>{{ ic }}</i>{{ lb }}</a>{% endfor %}
+{% for ep,ic,lb in [('panel','📊','Panel'),('episodios','🎬','Episodios'),('pendientes','📋','Pendientes'),('generar','✨','Generar'),('playbook','🧠','Playbook')] %}
+<a href="{{ url_for(ep) }}" class="{{ 'on' if current==ep or (ep=='episodios' and current in ('episodio','comparar','nuevo')) or (ep=='generar' and current=='generacion') }}"><i>{{ ic }}</i>{{ lb }}</a>{% endfor %}
 </nav><script src="{{ url_for('static', filename='app.js') }}"></script></body></html>

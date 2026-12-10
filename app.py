@@ -178,8 +178,12 @@ def panel():
     full_items = [(r["title"][:22], r["m"]["full_watch_pct"]) for r in with_data if r["m"]["full_watch_pct"] is not None][:10]
     rules = db.query("""SELECT text, confidence, evidence_n FROM rules WHERE active
                         ORDER BY (source = 'manual') DESC, evidence_n DESC LIMIT 4""")
+    by_series = charts.bars([(f"{g[:18]} ({n})", m) for g, m, n in insights.group_median(with_data, "series")[:8]], "", 0)
+    by_hour = charts.bars([(f"{g.split(' ')[0]} ({n})", m) for g, m, n in insights.group_median(with_data, "franja")], "", 0)
+    by_dur = charts.bars([(f"{g} ({n})", m) for g, m, n in sorted(insights.group_median(with_data, "dur_tramo"), key=lambda t: ["hasta 45 s", "45-70 s", "70-100 s", "más de 100 s"].index(t[0]))], "", 0)
     return render_template(
-        "panel.html", kpi=kpi, gallery=gallery, orden=orden, evol=evol,
+        "panel.html", kpi=kpi, gallery=gallery, orden=orden, evol=evol, cov=insights.coverage(data),
+        by_series=by_series, by_hour=by_hour, by_dur=by_dur,
         likes_bars=top_rate("like_rate", 1), comment_bars=top_rate("comment_rate", 2), share_bars=top_rate("share_rate", 2),
         avg_chart=charts.retention_chart([{"label": "Media", "points": curve}], 60) if curve else None,
         scatter=charts.scatter(pts, "momento del giro (s)", "retención a los 14 s"),
@@ -297,6 +301,11 @@ def reanalizar(eid):
 
 
 def _insert_snapshot(eid, label, d):
+    prev = db.query("SELECT views, likes, comments, shares, saves FROM snapshots WHERE episode_id = %s ORDER BY taken_at DESC LIMIT 1",
+                    (eid,), one=True) or {}
+    for k in ("views", "likes", "comments", "shares", "saves"):
+        if d.get(k) is None:
+            d[k] = prev.get(k)
     db.query(
         """INSERT INTO snapshots(episode_id, label, views, likes, comments, shares, saves,
                avg_watch_s, full_watch_pct, new_followers, fyp_pct, retention, raw)
@@ -312,6 +321,12 @@ def _insert_snapshot(eid, label, d):
     _refresh_rules()
 
 
+def _back(eid):
+    if request.form.get("next") == "pendientes":
+        return redirect(url_for("pendientes", f=request.form.get("f", "")) + f"#e{eid}")
+    return redirect(url_for("episodio", eid=eid))
+
+
 @app.post("/e/<int:eid>/analitica")
 def analitica(eid):
     if not db.query("SELECT 1 FROM episodes WHERE id = %s", (eid,), one=True):
@@ -319,14 +334,21 @@ def analitica(eid):
     files = [f for f in request.files.getlist("capturas") if f.filename][:MAX_IMAGES]
     if not files:
         flash("Sube al menos una captura.")
-        return redirect(url_for("episodio", eid=eid))
+        return _back(eid)
     try:
         data = analyzer.extract_analytics([f.read() for f in files])
     except Exception as exc:
         flash(f"No pude leer las capturas: {exc}")
-        return redirect(url_for("episodio", eid=eid))
+        return _back(eid)
+    found = [lab for k, lab in (("views", "vistas"), ("avg_watch_s", "media vista"), ("full_watch_pct", "% completo")) if data.get(k) is not None]
+    if data.get("retention"):
+        found.append(f"curva de {len(data['retention'])} puntos")
+    if not found and not any(data.get(k) is not None for k in ("likes", "comments", "shares", "saves", "new_followers", "fyp_pct")):
+        flash("No distingo datos en esas capturas. Prueba con la pantalla de analíticas del vídeo (resumen y retención).")
+        return _back(eid)
     _insert_snapshot(eid, request.form.get("label"), data)
-    return redirect(url_for("episodio", eid=eid))
+    flash("Leído: " + (", ".join(found) or "métricas sueltas") + ".")
+    return _back(eid)
 
 
 RET_RE = re.compile(r"(\d+(?::\d{1,2})?)\s*[=\s]\s*(\d+(?:[.,]\d+)?)\s*%?")
@@ -373,12 +395,37 @@ def comparar():
     return render_template("comparar.html", eps=chosen, chart=chart, legend=charts.legend(lines) if lines else None)
 
 
+# ---------- vídeos incompletos ----------
+PEND_FILTERS = [("falta", "Falta algo"), ("guion", "Sin guion"), ("curva", "Sin curva"), ("media", "Sin media vista"),
+                ("completo", "Sin % completo"), ("hechos", "Completos")]
+
+
+@app.get("/pendientes")
+def pendientes():
+    data = insights.rows()
+    f = request.args.get("f", "falta")
+    for r in data:
+        r["miss"] = insights.missing(r)
+        r["n_points"] = len(r.get("retention") or [])
+    shown = {"hechos": [r for r in data if not r["miss"]], "falta": [r for r in data if r["miss"]]}.get(
+        f, [r for r in data if f in r["miss"]])
+    shown.sort(key=lambda r: -(r["views"] or 0))
+    return render_template("pendientes.html", items=shown, cov=insights.coverage(data), f=f, filters=PEND_FILTERS)
+
+
 # ---------- playbook ----------
 @app.get("/playbook")
 def playbook():
-    rules = db.query("SELECT * FROM rules ORDER BY active DESC, (source = 'manual') DESC, (source = 'claude') DESC, evidence_n DESC")
-    n = db.query("SELECT count(DISTINCT episode_id) AS n FROM snapshots", one=True)["n"]
-    return render_template("playbook.html", rules=rules, n=n)
+    data = insights.rows()
+    if data and not db.query("SELECT 1 FROM rules LIMIT 1", one=True):
+        _refresh_rules()
+    rules = db.query("SELECT * FROM rules ORDER BY active DESC, (source = 'manual') DESC, (source = 'claude') DESC, evidence_n DESC, id")
+    with_data = [r for r in data if r["views"]]
+    ranked = sorted(with_data, key=lambda r: -r["views"])
+    cov = insights.coverage(data)
+    cov["views"] = len(with_data)
+    return render_template("playbook.html", rules=rules, cov=cov, top=ranked[:5],
+                           bottom=ranked[-5:][::-1] if len(ranked) > 10 else [])
 
 
 @app.post("/playbook/recalcular")
@@ -545,6 +592,17 @@ BUNDLED = os.path.join(os.path.dirname(__file__), "data", "metricool_tiktok.json
 SCRIPTS = os.path.join(os.path.dirname(__file__), "data", "scripts_metricool.json")
 
 
+def _series_for(source):
+    folder, name = (source.split("/") + [""])[:2]
+    if folder == "mateo30":
+        return "La carta de Mateo (Navidad)" if re.match(r"guion_d[12]\d\d\.py", name) else "Mateo: 30 días"
+    if folder == "cartas30":
+        return "Mini episodios sueltos" if name.startswith("guion_dm") else "Cartas para papá"
+    return {"mateo-pov": "Mateo: partes POV", "cuaderno-pov": "El cuaderno de la abuela",
+            "escuelita30": "La escuelita de doña Rosa", "vale30": "30 días sin celular",
+            "descargas": "Pinti tips y mitos"}.get(folder)
+
+
 def _bundled_rows():
     with open(BUNDLED, encoding="utf-8") as fh:
         rows = json.load(fh)
@@ -557,23 +615,26 @@ def _bundled_rows():
         s = scripts.get(str(r.get("created")))
         if s:
             r["script"], r["script_source"], r["script_match"] = s["script"], s["source"], s["match"]
+            r["series"] = _series_for(s["source"])
     return rows
 
 
 def _import_rows(rows, series_name="escribirconpinti (Metricool)"):
-    sid, new, upd, jobs = _series_id(series_name), 0, 0, []
+    default_sid, new, upd, jobs = _series_id(series_name), 0, 0, []
     for r in rows:
         created = str(r.get("created") or "")
         if len(created) != 14 or not created.isdigit():
             continue
         ext = "tt:" + created
         pub = f"{created[:4]}-{created[4:6]}-{created[6:8]} {created[8:10]}:{created[10:12]}:{created[12:]}"
+        sid = _series_id(r["series"]) if r.get("series") else default_sid
         ep = db.query("SELECT id FROM episodes WHERE external_id = %s", (ext,), one=True)
         title = str(r.get("title") or "Sin título").strip()[:200]
         dur = analyzer.to_seconds(r.get("duration_s"))
         if ep:
             eid, upd = ep["id"], upd + 1
-            db.query("UPDATE episodes SET duration_s = COALESCE(duration_s, %s) WHERE id = %s", (dur, eid))
+            db.query("UPDATE episodes SET duration_s = COALESCE(duration_s, %s), series_id = CASE WHEN series_id = %s THEN %s ELSE series_id END WHERE id = %s",
+                     (dur, default_sid, sid, eid))
         else:
             eid, new = db.query(
                 """INSERT INTO episodes(series_id, title, script, duration_s, published_at, features, external_id)

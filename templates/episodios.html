@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% from "_c.html" import cover %}{% block body %}
 <h1>Episodios</h1>
-<p><a class="btn sec sm" href="{{ url_for('importar') }}">⬇ Importar de Metricool</a></p>
+<p class="row"><a class="btn sec sm" href="{{ url_for('nuevo') }}">＋ Nuevo episodio</a><a class="btn sec sm" href="{{ url_for('importar') }}">⬇ Importar de Metricool</a></p>
 <form class="card" method="get"><div class="row"><input name="q" value="{{ q }}" placeholder="Buscar…" style="flex:2;min-width:140px">
 <select name="serie" style="flex:1"><option value="">Todas las series</option>{% for s in series %}<option {{ 'selected' if s==serie }}>{{ s }}</option>{% endfor %}</select>
 <select name="orden" style="flex:1">{% for v,l in [('reciente','Recientes'),('vistas','Más vistas'),('completo','Más % completo'),('retencion','Más retención 14 s')] %}<option value="{{ v }}" {{ 'selected' if v==orden }}>{{ l }}</option>{% endfor %}</select>

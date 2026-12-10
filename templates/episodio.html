@@ -43,7 +43,7 @@
 <p><button class="btn">Guardar datos</button></p></form></details></div>
 
 <div class="card"><h2>Guion</h2>{% if f.script_source %}<p class="sub">Origen: {{ f.script_source }}{% if 'media' in f.script_source %} · ⚠ emparejado por duración y tema: revísalo{% endif %}</p>{% endif %}<pre>{{ ep.script or '(sin guion)' }}</pre></div>
-<details class="card"><summary>Editar o borrar</summary>
+<details class="card" id="editar"><summary>Editar o borrar</summary>
 <form method="post" action="{{ url_for('editar', eid=ep.id) }}" data-busy="Guardando…">
 <label>Serie</label><input name="series" list="sl" value="{{ ep.series }}"><datalist id="sl">{% for s in series %}<option value="{{ s }}">{% endfor %}</datalist>
 <label>Título</label><input name="title" value="{{ ep.title }}">

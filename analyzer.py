@@ -7,6 +7,8 @@ import re
 import anthropic
 from PIL import Image
 
+from curve import curve_from_image
+
 MODEL = os.environ.get("CLAUDE_MODEL", "claude-haiku-5-5")
 WPS_DEFAULT = float(os.environ.get("WPS", "2.4"))
 LINE_RE = re.compile(r"^\s*L(\d+)\s+([^:]+):\s*(.+?)\s*$", re.MULTILINE)
@@ -173,25 +175,42 @@ Responde SOLO con un JSON con estas claves. Pon null en lo que no se vea con cla
   Si hay varias capturas, une los puntos sin repetir segundos.
 - sources: porcentajes de "Fuentes de tráfico" / origen del público, como {"for_you": %, "following": %, "profile": %, "search": %, "sound": %, "other": %} (Para ti, Siguiendo, Perfil personal, Buscar, Sonido, Otros). Pon null en las que no aparezcan; null entero si no hay esa pantalla
 - revenue: dinero ganado por el vídeo (recompensas / ingresos estimados) como número, sin símbolo; null si no aparece
+- retention_pointer: el punto con etiqueta bajo el deslizador del gráfico de retención, p. ej. "00:46 (37%)" -> {"t":46,"pct":37}; null si no hay
 - caption: el título o descripción del vídeo tal como se lee en la captura (null si no aparece)
 - published: fecha y hora de publicación que sale bajo la miniatura (p. ej. "Publicado el 19 nov 2026, 13:23"), en formato "YYYY-MM-DD HH:MM" con la hora tal cual se ve (24 h); si falta la hora o la fecha, null
 - cover_text: el texto grande escrito en la miniatura/portada del vídeo (p. ej. "ABUELA PARTE 8"), null si no se lee"""
 
 
-def _prepare_image(data):
-    img = Image.open(io.BytesIO(data))
-    img.thumbnail((1600, 1600))
+def _jpeg_b64(img):
+    img = img.copy()
+    img.thumbnail((1568, 1568))
     if img.mode != "RGB":
         img = img.convert("RGB")
     buf = io.BytesIO()
-    img.save(buf, "JPEG", quality=85)
+    img.save(buf, "JPEG", quality=88)
     return base64.standard_b64encode(buf.getvalue()).decode()
 
 
-def extract_analytics(images):
+def _prepare_image(data):
+    """Una captura alta de TikTok Studio se parte en trozos con solape para que no pierda resolución."""
+    img = Image.open(io.BytesIO(data))
+    w, h = img.size
+    if h <= 2.4 * w:
+        return [_jpeg_b64(img)]
+    step, tall = int(1.9 * w), int(2.2 * w)
+    out, y = [], 0
+    while y < h:
+        out.append(_jpeg_b64(img.crop((0, y, w, min(h, y + tall)))))
+        if y + tall >= h:
+            break
+        y += step
+    return out
+
+
+def extract_analytics(images, duration_hint=None):
     content = [
-        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": _prepare_image(d)}}
-        for d in images
+        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": b64}}
+        for d in images for b64 in _prepare_image(d)
     ]
     content.append({"type": "text", "text": "Extrae los datos de estas capturas."})
     raw = _ask(ANALYTICS_SYSTEM, content, max_tokens=3500)
@@ -205,6 +224,25 @@ def extract_analytics(images):
         if t is not None and pct is not None:
             ret.append({"t": t, "pct": pct})
     data["retention"] = sorted({p["t"]: p for p in ret}.values(), key=lambda p: p["t"])
+    ptr = raw.get("retention_pointer") if isinstance(raw.get("retention_pointer"), dict) else {}
+    pointer = (to_seconds(ptr.get("t")), to_num(ptr.get("pct"))) if ptr else (None, None)
+    pointer = pointer if None not in pointer else None
+    dur = data.get("duration_s") or duration_hint
+    data["retention_src"] = "claude" if data["retention"] else None
+    if dur:
+        for d in images:
+            try:
+                curve = curve_from_image(d, dur, [pointer] if pointer else [])
+            except Exception:
+                curve = None
+            if not curve:
+                continue
+            ok = curve[0]["pct"] >= 90 and curve[-1]["pct"] <= curve[0]["pct"]
+            if pointer and 0 <= int(round(pointer[0])) < len(curve):
+                ok = ok and abs(curve[int(round(pointer[0]))]["pct"] - pointer[1]) <= 8
+            if ok:
+                data["retention"], data["retention_src"] = curve, "pixeles"
+                break
     src = raw.get("sources") if isinstance(raw.get("sources"), dict) else {}
     src = {k: to_num(src.get(k)) for k in ("for_you", "following", "profile", "search", "sound", "other")}
     data["sources"] = {k: v for k, v in src.items() if v is not None} or None

@@ -352,13 +352,14 @@ def analitica(eid):
         flash("Sube al menos una captura.")
         return _back(eid)
     try:
-        data = analyzer.extract_analytics([f.read() for f in files])
+        data = analyzer.extract_analytics([f.read() for f in files], duration_hint=db.query(
+            "SELECT duration_s FROM episodes WHERE id = %s", (eid,), one=True)["duration_s"])
     except Exception as exc:
         flash(f"No pude leer las capturas: {exc}")
         return _back(eid)
     found = [lab for k, lab in (("views", "vistas"), ("avg_watch_s", "media vista"), ("full_watch_pct", "% completo"), ("fyp_pct", "% Para ti"), ("revenue", "$")) if data.get(k) is not None]
     if data.get("retention"):
-        found.append(f"curva de {len(data['retention'])} puntos")
+        found.append(f"curva de {len(data['retention'])} puntos" + (" (leída del gráfico)" if data.get("retention_src") == "pixeles" else " (estimada)"))
     if not found and not any(data.get(k) is not None for k in ("likes", "comments", "shares", "saves", "new_followers", "fyp_pct")):
         flash("No distingo datos en esas capturas. Prueba con la pantalla de analíticas del vídeo (resumen y retención).")
         return _back(eid)

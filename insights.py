@@ -21,7 +21,7 @@ OUTCOMES = {
 CHECKPOINTS = [1, 5, 10, 14, 20, 27, 35, 43, 55]
 
 ROWS_SQL = """
-SELECT e.id, e.title, e.script, e.duration_s AS ep_duration, e.features, e.created_at, e.published_at,
+SELECT e.id, e.title, e.script, e.pred, e.duration_s AS ep_duration, e.features, e.created_at, e.published_at,
        s.name AS series, s.id AS series_id,
        sn.views, sn.likes, sn.comments, sn.shares, sn.saves, sn.avg_watch_s, sn.full_watch_pct,
        sn.new_followers, sn.fyp_pct, sn.retention, sn.label AS snap_label, sn.taken_at

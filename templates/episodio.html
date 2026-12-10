@@ -23,6 +23,7 @@
 {% else %}<p class="sub">Sin clasificar por Claude todavía.</p>{% endif %}
 <form method="post" action="{{ url_for('reanalizar', eid=ep.id) }}" style="margin-top:10px" data-busy="Analizando…"><button class="btn sec sm">Reanalizar con Claude</button></form></div>
 
+{% if pred and pred.score is not none %}<div class="card"><h2>Predicho antes de publicar</h2><p>Nota checklist <b>{{ pred.score }}</b>{% if pred.model and pred.model.ret14 %} · retención 14 s prevista <b>{{ pred.model.ret14.value|num }}%</b> (real: {{ ep.m.ret14|unit(0,'%') }}){% endif %}</p></div>{% endif %}
 <div class="card"><h2>Analíticas</h2>
 {% for s in ep.snapshots %}<div class="rule"><div><b>{{ s.label }}</b> <span class="sub">{{ s.taken_at|local }} · {{ s.views|unit(0,'vistas') }} · completo {{ s.full_watch_pct|unit(1,'%') }}</span>
 {% if s.retention %}<div class="sub">{% for p in s.retention %}{{ p.t }}s={{ p.pct|num }}%{{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}</div>

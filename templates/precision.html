@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block body %}
+<p class="sub"><a href="{{ url_for('playbook') }}">← Playbook</a></p><h1>Predictor y precisión</h1>
+{% for t,m in models.items() %}<div class="card"><h2>Predictor de {{ labels[t] }}</h2>
+{% if m.active %}<p><b class="ok">Activo</b> · {{ m.n }} episodios · error medio {{ m.mae|num(1) }} (la media sola fallaría {{ m.baseline_mae|num(1) }})</p>
+<table>{% for c,b in m.coefs[:5] if b|abs > 0.05 %}<tr><td>{{ c }}</td><td>{{ '↑ sube' if b>0 else '↓ baja' }}</td><td class="sub">{{ b|num(1) }}</td></tr>{% endfor %}</table>
+{% else %}<p><b class="no">Aún no se fía</b></p><p class="sub">{{ m.reason }}</p>{% endif %}</div>{% endfor %}
+<div class="card"><h2>¿Acierta lo que predijo?</h2>
+{% if done %}<div class="grid g3" style="margin-bottom:10px">
+<div class="kpi"><b>{{ done|length }}</b><span>guiones generados ya publicados</span></div>
+<div class="kpi"><b>{{ r|unit(2) if r is not none else '—' }}</b><span>correlación nota checklist ↔ retención 14 s ({{ n_pairs }})</span></div>
+<div class="kpi"><b>{{ hit|unit(1,'pts') }}</b><span>error del predictor ({{ n_hit }})</span></div></div>
+<div style="overflow-x:auto"><table><tr><th>Episodio</th><th>Nota</th><th>Predicho 14 s</th><th>Real 14 s</th><th>Real completo</th></tr>
+{% for d in done %}<tr><td><a href="{{ url_for('episodio', eid=d.id) }}">{{ d.title[:22] }}</a></td><td>{{ d.score|unit(0) }}</td>
+<td>{{ d.pred.value|unit(0,'%') if d.pred else '—' }}</td><td>{{ d.real14|unit(0,'%') }}</td><td>{{ d.real_full|unit(1,'%') }}</td></tr>{% endfor %}</table></div>
+<p class="sub">Con pocos puntos la correlación no significa nada; mírala cuando haya 10 o más.</p>
+{% else %}<p class="sub">Aún no hay guiones generados aquí que ya tengan analíticas. Se rellena solo: genera, guarda como episodio, publica y sube las capturas.</p>{% endif %}</div>{% endblock %}

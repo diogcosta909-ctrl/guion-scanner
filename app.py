@@ -13,6 +13,7 @@ import charts
 import db
 import generator
 import insights
+import predictor
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY") or os.environ.get("ADMIN_PASSWORD") or "sin-clave"
@@ -225,7 +226,7 @@ def episodio(eid):
         if span:
             bands.append({"a": span[0], "b": span[1], "label": "lección"})
     chart = charts.retention_chart(lines, dur, markers, bands) if lines else None
-    return render_template("episodio.html", ep=ep, f=f, t=t, ai=ai, chart=chart, legend=charts.legend(lines) if lines else None,
+    return render_template("episodio.html", ep=ep, pred=ep.get("pred"), f=f, t=t, ai=ai, chart=chart, legend=charts.legend(lines) if lines else None,
                            series=_series_names())
 
 
@@ -427,8 +428,9 @@ def generacion_guardar(gid, idx):
     if not g or idx >= len(g["variants"]) or not g["series_id"]:
         return "No existe esa variante", 404
     v = g["variants"][idx]
-    row = db.query("INSERT INTO episodes(series_id, title, script, features) VALUES (%s, %s, %s, %s) RETURNING id",
-                   (g["series_id"], v["title"], v["script"], db.json_(v.get("features") or {})), one=True)
+    pred = {"score": v.get("score"), "model": v.get("pred") or {}}
+    row = db.query("INSERT INTO episodes(series_id, title, script, features, pred) VALUES (%s, %s, %s, %s, %s) RETURNING id",
+                   (g["series_id"], v["title"], v["script"], db.json_(v.get("features") or {}), db.json_(pred)), one=True)
     return redirect(url_for("episodio", eid=row["id"]))
 
 
@@ -486,3 +488,22 @@ def exportar():
     dump["settings"] = db.get_settings()
     return Response(json.dumps(dump, ensure_ascii=False, default=str, indent=1), mimetype="application/json",
                     headers={"Content-Disposition": "attachment; filename=guion-scanner.json"})
+
+
+# ---------- precisión y predictor ----------
+@app.get("/precision")
+def precision():
+    data = insights.rows()
+    models = {t: predictor.train(t, data) for t in predictor.TARGETS}
+    done = []
+    for r in data:
+        p = r.get("pred")
+        if p and r["views"] is not None:
+            done.append({"id": r["id"], "title": r["title"], "score": p.get("score"),
+                         "pred": (p.get("model") or {}).get("ret14"), "real14": r["m"]["ret14"],
+                         "real_full": r["m"]["full_watch_pct"]})
+    pairs = [(d["score"], d["real14"]) for d in done if d["score"] is not None and d["real14"] is not None]
+    r_ = insights.pearson([p[0] for p in pairs], [p[1] for p in pairs]) if pairs else None
+    errs = [abs(d["pred"]["value"] - d["real14"]) for d in done if d["pred"] and d["real14"] is not None]
+    return render_template("precision.html", models=models, labels=predictor.TARGETS, done=done, n_pairs=len(pairs),
+                           r=r_, hit=sum(errs) / len(errs) if errs else None, n_hit=len(errs))

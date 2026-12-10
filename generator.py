@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import analyzer
 import db
 import insights
+import predictor
 
 GEN_MODEL = os.environ.get("GEN_MODEL", "claude-sonnet-5-5")
 
@@ -93,8 +94,10 @@ def generate(series_id, idea, n, st):
         raise ValueError("Claude no devolvió ninguna variante")
     with ThreadPoolExecutor(max_workers=4) as pool:
         scored = list(pool.map(lambda v: score_variant(v["script"], st), variants))
+    models = {t: predictor.train(t) for t in predictor.TARGETS}
     out = []
     for v, sc in zip(variants, scored):
+        sc["pred"] = {t: predictor.predict(m, sc["features"]) for t, m in models.items()}
         closing = [str(c) for c in (v.get("closing") or [])][:2]
         out.append({"title": str(v.get("title") or "Sin título"), "script": str(v["script"]).strip(),
                     "closing": closing, "why": str(v.get("why") or ""), **sc})

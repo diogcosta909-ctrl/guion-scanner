@@ -1,13 +1,14 @@
 {% extends "base.html" %}{% from "_c.html" import cover %}{% block body %}
 <h1>Vídeos incompletos</h1>
+<p class="row"><a class="btn sec sm" href="{{ url_for('importar') }}">⬇ Importar de Metricool</a></p>
 <div class="card"><div style="display:flex;justify-content:space-between"><b>{{ cov.complete }} de {{ cov.total }} completos</b><span class="sub">{{ ((cov.complete / cov.total * 100) if cov.total else 0)|round|int }}%</span></div>
 <div class="prog"><i style="width:{{ (cov.complete / cov.total * 100) if cov.total else 0 }}%"></i></div>
 <div class="cov"><div><b>{{ cov.script }}</b>guion</div><div><b>{{ cov.avg }}</b>media vista</div><div><b>{{ cov.full }}</b>% completo</div><div><b>{{ cov.curve }}</b>curva</div></div>
 <p class="sub" style="margin-bottom:0">Completo = guion + duración media + % que lo ve entero + curva de retención. Sube las capturas de TikTok Studio de cada vídeo (resumen y gráfico de retención) y Claude lee los datos. Van primero los más vistos.</p></div>
 <nav class="chips" style="position:static;margin-top:0">{% for k,l in filters %}<a href="?f={{ k }}" class="{{ 'on' if k==f }}">{{ l }}</a>{% endfor %}</nav>
-{% for e in items %}<div class="card pend" id="e{{ e.id }}"><div class="th">{{ cover(e) }}</div><div>
-<h3><a href="{{ url_for('episodio', eid=e.id) }}">{{ e.title }}</a></h3>
-<span class="sub">{{ e.views|unit(0,'vistas') }} · {{ e.series }}</span>
+{% for e in items %}<div class="card pend" id="e{{ e.id }}">{% set link = tt(e) %}<a class="th" {% if link %}href="{{ link }}" target="_blank" rel="noopener"{% else %}href="{{ url_for('episodio', eid=e.id) }}"{% endif %}>{{ cover(e) }}</a><div>
+<h3><a {% if link %}href="{{ link }}" target="_blank" rel="noopener"{% else %}href="{{ url_for('episodio', eid=e.id) }}"{% endif %}>{{ e.title }}</a></h3>
+<span class="sub">{{ e.views|unit(0,'vistas') }} · {{ e.series }}{% if link %} · ▶ abre TikTok · <a href="{{ url_for('episodio', eid=e.id) }}">ficha</a>{% endif %}</span>
 <div class="chk4">{% for k,l in [('guion','guion'),('media','media vista'),('completo','% completo'),('curva','curva')] %}<span class="pill {{ 'no' if k in e.miss else 'ok' }}">{{ '✗' if k in e.miss else '✓' }} {{ l }}{% if k=='curva' and e.n_points>=3 %} ({{ e.n_points }} pts){% endif %}</span>{% endfor %}</div>
 {% if 'guion' in e.miss %}<a class="btn sec sm" href="{{ url_for('episodio', eid=e.id) }}#editar">✍ Pegar guion</a>{% endif %}
 {% if e.miss != ['guion'] %}<form method="post" action="{{ url_for('analitica', eid=e.id) }}" enctype="multipart/form-data" data-busy="Leyendo…">

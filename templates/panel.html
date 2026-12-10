@@ -16,6 +16,7 @@
 <div class="prog"><i style="width:{{ (cov.complete / cov.total * 100) if cov.total else 0 }}%"></i></div>
 <div class="cov"><div><b>{{ cov.script }}</b>guion</div><div><b>{{ cov.avg }}</b>media vista</div><div><b>{{ cov.full }}</b>% completo</div><div><b>{{ cov.curve }}</b>curva</div></div>
 <div class="sub" style="margin-top:8px">Toca para subir las capturas que faltan →</div></a>
+<p><a class="btn sec sm" href="{{ url_for('importar') }}">⬇ Importar de Metricool</a></p>
 <div style="margin-top:10px">
 {% if kpi.best %}<a class="card hl" href="{{ url_for('episodio', eid=kpi.best.id) }}">{{ cover(kpi.best) }}<div><span class="sub">🏆 Más visto</span><b>{{ kpi.best.title[:44] }}</b><span class="sub">{{ kpi.best.views|num }} vistas</span></div></a>{% endif %}
 {% if kpi.last %}<a class="card hl" href="{{ url_for('episodio', eid=kpi.last.id) }}">{{ cover(kpi.last) }}<div><span class="sub">🆕 Último</span><b>{{ kpi.last.title[:44] }}</b>

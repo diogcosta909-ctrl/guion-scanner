@@ -52,7 +52,8 @@ def unit(v, nd=0, suffix=""):
 
 @app.context_processor
 def inject():
-    return {"current": request.endpoint or ""}
+    return {"current": request.endpoint or "",
+            "tt": lambda e: f"https://www.tiktok.com/@escribirconpinti/video/{e['tiktok_id']}" if e.get("tiktok_id") else None}
 
 
 # ---------- acceso y errores ----------
@@ -640,6 +641,8 @@ def _import_rows(rows, series_name="escribirconpinti (Metricool)"):
                 """INSERT INTO episodes(series_id, title, script, duration_s, published_at, features, external_id)
                    VALUES (%s, %s, '', %s, (%s)::timestamp AT TIME ZONE 'Europe/Andorra', '{}', %s) RETURNING id""",
                 (sid, title, dur, pub, ext), one=True)["id"], new + 1
+        if r.get("video_id"):
+            db.query("UPDATE episodes SET tiktok_id = %s WHERE id = %s", (str(r["video_id"]), eid))
         if (r.get("cover_url") or r.get("video_id")) and not db.query(
                 "SELECT 1 FROM episodes WHERE id = %s AND cover IS NOT NULL", (eid,), one=True):
             jobs.append((eid, r.get("cover_url"), r.get("video_id")))

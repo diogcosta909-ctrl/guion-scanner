@@ -34,7 +34,7 @@ OUTCOMES = {
 CHECKPOINTS = [1, 5, 10, 14, 20, 27, 35, 43, 55]
 
 ROWS_SQL = """
-SELECT e.id, e.title, e.script, e.pred, (e.cover IS NOT NULL) AS has_cover, e.duration_s AS ep_duration, e.features, e.created_at, e.published_at,
+SELECT e.id, e.title, e.tiktok_id, e.script, e.pred, (e.cover IS NOT NULL) AS has_cover, e.duration_s AS ep_duration, e.features, e.created_at, e.published_at,
        s.name AS series, s.id AS series_id,
        sn.views, sn.likes, sn.comments, sn.shares, sn.saves,
        COALESCE(sn.avg_watch_s, sr.avg_watch_s) AS avg_watch_s,

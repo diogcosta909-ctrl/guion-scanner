@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% from "_c.html" import cover %}{% block body %}
 <p class="sub"><a href="{{ url_for('episodios') }}">← Episodios</a> · {{ ep.series }}</p>
-<div class="hd">{{ cover(ep) }}<h1 style="margin-top:0">{{ ep.title }}</h1></div>
+<div class="hd">{{ cover(ep) }}<div><h1 style="margin-top:0">{{ ep.title }}</h1>{% if tt(ep) %}<a class="btn sm" href="{{ tt(ep) }}" target="_blank" rel="noopener">▶ Abrir en TikTok</a>{% endif %}</div></div>
 <div class="grid g4" style="margin-bottom:14px">
 <div class="kpi"><b>{{ ep.views|num }}</b><span>vistas</span></div>
 <div class="kpi"><b>{{ ep.m.ret14|unit(0,'%') }}</b><span>ret. a 14 s</span></div>

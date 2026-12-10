@@ -90,13 +90,23 @@ def _json_from(text):
 
 
 def _ask(system, content, max_tokens=1500, model=None):
-    msg = client().messages.create(
-        model=model or MODEL,
-        max_tokens=max_tokens,
-        system=system,
-        messages=[{"role": "user", "content": content}],
-    )
-    return _json_from("".join(b.text for b in msg.content if b.type == "text"))
+    """Pide JSON a Claude. Si viene cortado o sin JSON, reintenta con más margen y un recordatorio."""
+    last = ""
+    for attempt, mt in enumerate((max_tokens, max_tokens * 2)):
+        msg = client().messages.create(
+            model=model or MODEL,
+            max_tokens=mt,
+            system=system + ("\n\nIMPORTANTE: responde ÚNICAMENTE con el objeto JSON pedido, sin texto antes ni después, sin ``` y sin explicaciones." if attempt else ""),
+            messages=[{"role": "user", "content": content}],
+        )
+        text = "".join(b.text for b in msg.content if b.type == "text")
+        try:
+            return _json_from(text)
+        except ValueError:
+            last = f"parada={getattr(msg, 'stop_reason', '?')}, texto={text[:120]!r}"
+        except json.JSONDecodeError as exc:
+            last = f"JSON roto ({exc.msg}), parada={getattr(msg, 'stop_reason', '?')}"
+    raise ValueError(f"La respuesta de Claude no trae JSON válido ({last})")
 
 
 CLASSIFY_SYSTEM = """Analizas guiones de vídeos cortos virales (TikTok). Las líneas se numeran L01, L02…

@@ -198,9 +198,9 @@ def study_episode(eid, ctx=None):
             db.query("UPDATE episodes SET features = %s WHERE id = %s", (db.json_(feats), eid))
             r["features"] = feats
     dumps = lambda o: json.dumps(o, ensure_ascii=False, default=str)
-    solo = _norm_solo(analyzer._ask(SOLO_SYSTEM, dumps(payload(r)), max_tokens=2200, model=MODEL))
-    comp = _norm_comp(analyzer._ask(COMP_SYSTEM, dumps(comparison_payload(r, data)), max_tokens=1800, model=MODEL))
-    raw = analyzer._ask(FINAL_SYSTEM, dumps({"titulo": r["title"], "estudio_1_solo_el_video": solo, "estudio_2_comparado_con_otros": comp}), max_tokens=2200, model=MODEL)
+    solo = _norm_solo(analyzer._ask(SOLO_SYSTEM, dumps(payload(r)), max_tokens=3500, model=MODEL))
+    comp = _norm_comp(analyzer._ask(COMP_SYSTEM, dumps(comparison_payload(r, data)), max_tokens=2500, model=MODEL))
+    raw = analyzer._ask(FINAL_SYSTEM, dumps({"titulo": r["title"], "estudio_1_solo_el_video": solo, "estudio_2_comparado_con_otros": comp}), max_tokens=3000, model=MODEL)
     study = _norm(raw)
     study["solo"], study["comparacion"] = solo, comp
     db.query("UPDATE episodes SET study = %s, study_sig = %s, study_at = now() WHERE id = %s",

@@ -262,10 +262,11 @@ KIT_SYSTEM = """Preparas la publicación en TikTok de un vídeo corto a partir d
 "fotograma_0":"qué debe verse exactamente en el segundo 0 (objeto, texto en pantalla, encuadre) para que se entienda sin contexto"}
 Reglas: nunca «sígueme», ni pedir compartir, ni nombrar libros; cada opción, 25 caracteres como máximo contando el emoji.
 Si recibes «drama», es una serie de drama por partes: el título es un gancho concreto de lo que pasa en esta parte (nunca «no sé qué pasó»), linea_didactica va vacía ("") salvo que el vídeo enseñe algo de verdad, y la pregunta invita a adivinar qué pasará en la parte siguiente.
+Si recibes «como_lo_deja_el_creador», escribe ya con ese estilo (son sus retoques a publicaciones anteriores).
 Si recibes «opciones_fijas», las opciones son esas mismas palabras con un emoji delante. Si recibes «sin_encuesta», deja opciones en []."""
 
 
-def make_kit(v, dia=None, sin_encuesta=False, examples=None, label="Día"):
+def make_kit(v, dia=None, sin_encuesta=False, examples=None, label="Día", series_id=None):
     payload = {"guion": v["script"], "cierre": v.get("closing") or None}
     if v.get("closing") and len(v["closing"]) == 2:
         payload["opciones_fijas"] = v["closing"]
@@ -273,6 +274,14 @@ def make_kit(v, dia=None, sin_encuesta=False, examples=None, label="Día"):
         payload["sin_encuesta"] = True
     if label != "Día":
         payload["drama"] = True
+    try:
+        eds = db.query("""SELECT final, lessons FROM script_edits WHERE kind = 'pub' AND jsonb_array_length(changes) > 0
+                          ORDER BY (series_id = %s) DESC, created_at DESC LIMIT 4""", (series_id,))
+        if eds:
+            payload["como_lo_deja_el_creador"] = {"lecciones": [l for e in eds for l in (e["lessons"] or [])][:8],
+                                                  "ultimas_publicaciones_retocadas_por_el": [e["final"][:700] for e in eds[:2]]}
+    except Exception:
+        pass
     if examples:
         payload["titulos_que_funcionaron"] = examples
     raw = analyzer._ask(KIT_SYSTEM, json.dumps(payload, ensure_ascii=False), max_tokens=900)

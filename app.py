@@ -880,10 +880,18 @@ def generacion_final(gid, idx):
     changes, lessons = generator.save_edit(g["series_id"], gid, int(m.group(1)) if m else None, generator.assemble(v), final)
     sc = generator.score_variant(body, db.get_settings())
     pred = {"score": sc.get("score"), "model": v.get("pred") or {}}
+    kit, n_pub = dict(v.get("kit") or {}), 0
+    pb, pc = request.form.get("pub_bloque", "").strip(), request.form.get("pub_comentario", "").strip()
+    if pb or pc:
+        orig = ((kit.get("bloque") or "") + "\n\n" + (kit.get("comentario") or "")).strip()
+        new = (pb + "\n\n" + pc).strip()
+        if orig and new != orig:
+            n_pub = len(generator.save_edit(g["series_id"], gid, int(m.group(1)) if m else None, orig, new, kind="pub")[0])
+        kit.update(bloque=pb, comentario=pc, editado=True)
     row = db.query("INSERT INTO episodes(series_id, title, script, features, pred, exp, pub) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
                    (g["series_id"], v["title"], body, db.json_(sc.get("features") or {}), db.json_(pred),
-                    db.json_(g["exp"]) if g.get("exp") else None, db.json_(v["kit"]) if v.get("kit") else None), one=True)
-    flash(f"Guion personalizado guardado: {len(changes)} cambios detectados" + (". Aprendido: " + " · ".join(lessons) if lessons else "."))
+                    db.json_(g["exp"]) if g.get("exp") else None, db.json_(kit) if kit else None), one=True)
+    flash(f"Guion personalizado guardado: {len(changes)} cambios en el guion" + (f" y {n_pub} en la publicación" if n_pub else "") + (". Aprendido: " + " · ".join(lessons) if lessons else "."))
     return redirect(url_for("episodio", eid=row["id"]))
 
 

@@ -384,23 +384,24 @@ def diff_changes(original, final):
     return out[:30]
 
 
-def save_edit(series_id, generation_id, dia, original, final):
+def save_edit(series_id, generation_id, dia, original, final, kind="guion"):
     changes = diff_changes(original, final)
     lessons = []
     if changes:
         try:
-            res = analyzer._ask(EDIT_SYSTEM, json.dumps({"cambios": changes}, ensure_ascii=False), max_tokens=900, model=GEN_MODEL, extra=guia.NO_THINK)
+            res = analyzer._ask(EDIT_SYSTEM, json.dumps({"que_es": "el guion" if kind == "guion" else "el texto de publicación (título, hashtags, encuesta y comentario fijo)",
+                                                            "cambios": changes}, ensure_ascii=False), max_tokens=900, model=GEN_MODEL, extra=guia.NO_THINK)
             lessons = [str(x)[:420] for x in (res.get("lecciones") or []) if str(x).strip()][:4]
         except Exception:
             lessons = []
-    db.query("INSERT INTO script_edits(series_id, generation_id, dia, original, final, changes, lessons) VALUES (%s, %s, %s, %s, %s, %s, %s)",
-             (series_id, generation_id, dia, original, final, db.json_(changes), db.json_(lessons)))
+    db.query("INSERT INTO script_edits(series_id, generation_id, dia, original, final, changes, lessons, kind) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+             (series_id, generation_id, dia, original, final, db.json_(changes), db.json_(lessons), kind))
     return changes, lessons
 
 
 def edit_parts(series_id):
     """Lo aprendido de los guiones que el creador retocó (lecciones + últimos cambios literales)."""
-    rows = db.query("""SELECT dia, changes, lessons FROM script_edits WHERE jsonb_array_length(changes) > 0
+    rows = db.query("""SELECT dia, changes, lessons FROM script_edits WHERE kind = 'guion' AND jsonb_array_length(changes) > 0
                        ORDER BY (series_id = %s) DESC, created_at DESC LIMIT 8""", (series_id,))
     if not rows:
         return []
@@ -515,7 +516,7 @@ def generate(series_id, idea, n, st, dia=None):
 
     def kit(v):
         try:
-            return brain.make_kit(v, dia, label=(gc["texto"].split()[0] if gc and gc["texto"].split()[0] in ("Parte", "Episodio", "Capítulo") else "Día"), sin_encuesta=(st.get("cierre") or "dilema") != "dilema" or not v.get("closing"), examples=examples)
+            return brain.make_kit(v, dia, series_id=series_id, label=(gc["texto"].split()[0] if gc and gc["texto"].split()[0] in ("Parte", "Episodio", "Capítulo") else "Día"), sin_encuesta=(st.get("cierre") or "dilema") != "dilema" or not v.get("closing"), examples=examples)
         except Exception as exc:
             return {"error": str(exc)[:120]}
     with ThreadPoolExecutor(max_workers=max(1, len(refined))) as pool:

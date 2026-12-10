@@ -482,6 +482,8 @@ def generate(series_id, idea, n, st, dia=None):
     gc = _guide_ctx(series_id, dia)
     if gc:
         n = min(n, 2)
+        if _norm(gc["campos"].get("dilema", "")).startswith("sin votacion"):
+            st = {**st, "cierre": "nada"}
         m = re.search(r"dura[^\n]*?(\d{2})\s*(?:a|–|-)\s*(\d{2})\s*s\b", gc["reglas"])
         if m and max(st["duration_min"], int(m.group(1))) <= min(st["duration_max"], int(m.group(2))):
             st = {**st, "duration_min": max(st["duration_min"], int(m.group(1))), "duration_max": min(st["duration_max"], int(m.group(2)))}

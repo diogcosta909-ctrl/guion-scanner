@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block body %}
+<p class="sub"><a href="{{ url_for('series_page') }}">← Series</a></p><h1>🎭 Crear serie</h1>
+<p class="sub">Una serie de drama por capítulos, sin dilemas ni votaciones: engancha por la historia y el final de cada capítulo. El scanner la diseña con lo que ya sabe que funciona en tu cuenta y te deja la Historia, la Guía, las Reglas y lo Prohibido listos para generar los guiones.</p>
+{% if running %}<div class="card" data-poll="{{ url_for('crear_serie_estado') }}"><b>🎭 Creando la serie…</b><div class="sub st">{{ job.step }}</div><div class="sub">Tarda unos minutos según el número de episodios. No cierres esta página (se actualiza sola).</div></div>
+{% elif interrupted %}<div class="card"><b>La creación se interrumpió</b><div class="sub">El servidor se reinició a mitad. Vuelve a lanzarla.</div></div>
+{% elif job.error %}<div class="card"><b>No pude crear la serie</b><div class="sub">{{ job.error }}</div></div>
+{% elif job.series_id %}<div class="card"><b>✓ Serie creada: {{ job.name }}</b><div class="sub">{{ job.total }} episodios, con su historia, reglas y prohibido.</div>
+<p><a class="btn" href="{{ url_for('guia_page', serie=job.series_id) }}">🗺 Ver la guía</a> <a class="btn sec" href="{{ url_for('generar') }}">✨ Generar el episodio 1</a></p></div>{% endif %}
+{% if not running %}<form class="card" method="post" data-busy="Lanzando…">
+<label>Idea de la serie (opcional)</label><textarea name="idea" style="min-height:110px;font-family:inherit" placeholder="Ej.: una abuela que aprende a leer a escondidas para poder leer las cartas de su hijo. Déjalo vacío y el scanner propone la mejor para tu cuenta."></textarea>
+<label>Nombre (opcional)</label><input type="text" name="name" maxlength="80" placeholder="Si lo dejas vacío, lo pone la IA">
+<label>Número de episodios</label><input type="number" name="n" min="3" max="30" value="10">
+<label>Tono</label><select name="tono">{% for t in tonos %}<option>{{ t }}</option>{% endfor %}</select>
+<button class="btn" type="submit">🎭 Crear serie</button></form>{% endif %}{% endblock %}

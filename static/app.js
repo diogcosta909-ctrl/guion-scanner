@@ -39,3 +39,8 @@ sel.addEventListener('change',()=>{upd();open()});if(dia)dia.addEventListener('i
 
 (function(){const sel=document.querySelector('select[name=series_id]');if(!sel)return;const bl=[...document.querySelectorAll('[data-solo]')];if(!bl.length)return;
 const upd=()=>{const s=sel.value==='-1';bl.forEach(b=>b.hidden=(b.dataset.solo==='suelto')!==s)};sel.addEventListener('change',upd);upd()})();
+
+(function(){const bx=document.querySelector('[data-poll]');if(!bx)return;
+const tick=async()=>{try{const s=await (await fetch(bx.dataset.poll)).json();const el=bx.querySelector('.st');
+if(el&&s.step)el.textContent=s.step+(s.total?' ('+(s.done||0)+'/'+s.total+')':'');
+if(s.running)setTimeout(tick,3000);else location.reload()}catch(_){setTimeout(tick,5000)}};tick()})();

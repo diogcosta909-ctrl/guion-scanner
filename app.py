@@ -17,6 +17,7 @@ from werkzeug.exceptions import HTTPException
 import analyzer
 import brain
 import charts
+import creator
 import db
 import generator
 import guia
@@ -424,6 +425,31 @@ def fotograma(eid):
     db.query("UPDATE episodes SET frame0 = %s WHERE id = %s", (db.json_(res), eid))
     flash(f"Fotograma 0 analizado: nota {res['nota']}/10.")
     return _back(eid)
+
+
+TONOS = ["Drama tierno y familiar", "Misterio que se va destapando", "Superación (alguien que lucha por algo)", "Reencuentro y perdón", "Comedia tierna con fondo emotivo"]
+
+
+@app.route("/crear-serie", methods=["GET", "POST"])
+def crear_serie():
+    if request.method == "POST":
+        if creator.is_running():
+            flash("Ya hay una serie creándose; espera a que termine.")
+            return redirect(url_for("crear_serie"))
+        f = request.form
+        n = min(max(f.get("n", type=int) or 10, 3), 30)
+        tono = f.get("tono") if f.get("tono") in TONOS else TONOS[0]
+        creator.start(f.get("name", "").strip(), f.get("idea", ""), n, tono)
+        return redirect(url_for("crear_serie"))
+    job = creator.status()
+    return render_template("crear_serie.html", job=job, running=creator.is_running(), tonos=TONOS,
+                           interrupted=bool(job.get("running")) and not creator.is_running())
+
+
+@app.get("/crear-serie/estado")
+def crear_serie_estado():
+    job = creator.status()
+    return jsonify({"running": creator.is_running(), "step": job.get("step"), "done": job.get("done"), "total": job.get("total")})
 
 
 @app.route("/experimentos", methods=["GET", "POST"])

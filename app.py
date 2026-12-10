@@ -542,6 +542,22 @@ def precision():
 
 # ---------- importar desde Metricool ----------
 BUNDLED = os.path.join(os.path.dirname(__file__), "data", "metricool_tiktok.json")
+SCRIPTS = os.path.join(os.path.dirname(__file__), "data", "scripts_metricool.json")
+
+
+def _bundled_rows():
+    with open(BUNDLED, encoding="utf-8") as fh:
+        rows = json.load(fh)
+    try:
+        with open(SCRIPTS, encoding="utf-8") as fh:
+            scripts = json.load(fh)
+    except Exception:
+        scripts = {}
+    for r in rows:
+        s = scripts.get(str(r.get("created")))
+        if s:
+            r["script"], r["script_source"], r["script_match"] = s["script"], s["source"], s["match"]
+    return rows
 
 
 def _import_rows(rows, series_name="escribirconpinti (Metricool)"):
@@ -566,6 +582,12 @@ def _import_rows(rows, series_name="escribirconpinti (Metricool)"):
         if (r.get("cover_url") or r.get("video_id")) and not db.query(
                 "SELECT 1 FROM episodes WHERE id = %s AND cover IS NOT NULL", (eid,), one=True):
             jobs.append((eid, r.get("cover_url"), r.get("video_id")))
+        if r.get("script"):
+            cur = db.query("SELECT script, duration_s, features FROM episodes WHERE id = %s", (eid,), one=True)
+            if not cur["script"].strip():
+                feats = analyzer.build_features(analyzer.parse_script(r["script"]), cur["duration_s"], None)
+                feats["script_source"] = f"{r.get('script_source', '')} ({r.get('script_match', '')})"
+                db.query("UPDATE episodes SET script = %s, features = %s WHERE id = %s", (r["script"], db.json_(feats), eid))
         db.query("DELETE FROM snapshots WHERE episode_id = %s AND label = 'metricool'", (eid,))
         d = {k: analyzer.to_int(r.get(k)) for k in ("views", "likes", "comments", "shares", "saves")}
         d["full_watch_pct"], d["avg_watch_s"] = analyzer.to_num(r.get("full_watch_pct")), analyzer.to_seconds(r.get("avg_watch_s"))
@@ -620,13 +642,46 @@ def importar():
     except Exception:
         n = 0
     pend = db.query("SELECT count(*) AS n FROM episodes WHERE script = ''", one=True)["n"]
-    return render_template("importar.html", n=n, pend=pend)
+    try:
+        n_scripts = sum(1 for r in _bundled_rows() if r.get("script"))
+    except Exception:
+        n_scripts = 0
+    por_analizar = db.query("""SELECT count(*) AS n FROM episodes WHERE script <> ''
+                               AND (features -> 'ai') IS NULL""", one=True)["n"]
+    return render_template("importar.html", n=n, pend=pend, n_scripts=n_scripts, por_analizar=por_analizar)
+
+
+@app.post("/importar/analizar")
+def importar_analizar():
+    todo = db.query("""SELECT id, script, duration_s FROM episodes WHERE script <> ''
+                       AND (features -> 'ai') IS NULL ORDER BY id LIMIT 12""")
+    def work(ep):
+        try:
+            lines = analyzer.parse_script(ep["script"])
+            return ep["id"], (analyzer.classify_script(lines) if lines else None), None
+        except Exception as exc:
+            return ep["id"], None, str(exc)
+    done, err = 0, None
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for eid, ai, e in pool.map(work, todo):
+            if e:
+                err = err or e
+            elif ai:
+                ep = next(x for x in todo if x["id"] == eid)
+                cur = db.query("SELECT features FROM episodes WHERE id = %s", (eid,), one=True)["features"] or {}
+                feats = analyzer.build_features(analyzer.parse_script(ep["script"]), ep["duration_s"], ai)
+                if cur.get("script_source"):
+                    feats["script_source"] = cur["script_source"]
+                db.query("UPDATE episodes SET features = %s WHERE id = %s", (db.json_(feats), eid))
+                done += 1
+    _refresh_rules()
+    flash(f"Analizados {done} guiones" + (f". Error de Claude: {err}" if err else "."))
+    return redirect(url_for("importar"))
 
 
 @app.post("/importar/metricool")
 def importar_metricool():
-    with open(BUNDLED, encoding="utf-8") as fh:
-        new, upd, (cok, cfail) = _import_rows(json.load(fh))
+    new, upd, (cok, cfail) = _import_rows(_bundled_rows())
     flash(f"Metricool: {new} vídeos nuevos, {upd} actualizados, {cok} portadas guardadas"
           + (f", {cfail} sin descargar (los enlaces de Metricool caducan en horas)." if cfail else "."))
     return redirect(url_for("episodios"))

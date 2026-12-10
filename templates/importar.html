@@ -4,7 +4,11 @@
 <p>{{ n }} vídeos de TikTok incluidos (desde el 19/11, cuando se conectó la cuenta a Metricool): título, fecha, duración, vistas, me gusta, comentarios y compartidos.</p>
 <p class="sub">Metricool no da curva de retención ni % completo para estos vídeos; eso solo sale de las capturas de TikTok Studio. Tampoco trae el guion. Volver a importar actualiza las cifras sin duplicar.</p>
 <form method="post" action="{{ url_for('importar_metricool') }}" data-busy="Importando…"><button class="btn">Importar los {{ n }} vídeos</button></form></div>
-<div class="card"><h2>Pendientes de guion</h2><p>{{ pend }} episodios sin guion. Pega el guion en cada uno (Editar) para que el scanner analice su estructura.</p></div>
+<div class="card"><h2>Guiones</h2>
+<p>{{ n_scripts }} de los {{ n }} vídeos traen su guion (sacado de tu repo VideosTime y emparejado por duración y contenido); al importar se cargan solos. {{ pend }} episodios siguen sin guion: pégalo en Editar.</p>
+<p class="sub">Los emparejados «media» están marcados en la ficha del episodio para que los revises.</p>
+<p><b>{{ por_analizar }}</b> guiones esperan el análisis de Claude (giro, gancho, dilema). Se hacen de 12 en 12.</p>
+<form method="post" action="{{ url_for('importar_analizar') }}" data-busy="Analizando con Claude…"><button class="btn" {{ 'disabled' if not por_analizar }}>Analizar siguientes 12</button></form></div>
 <form class="card" method="post" action="{{ url_for('importar_archivo') }}" enctype="multipart/form-data"><h2>Subir un archivo JSON</h2>
 <p class="sub">Lista con created (AAAAMMDDHHMMSS), title, duration_s, views, likes, comments, shares.</p>
 <input type="file" name="archivo" accept=".json,application/json" required><p><button class="btn sec">Importar archivo</button></p></form>{% endblock %}

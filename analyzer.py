@@ -174,7 +174,8 @@ Responde SOLO con un JSON con estas claves. Pon null en lo que no se vea con cla
 - sources: porcentajes de "Fuentes de tráfico" / origen del público, como {"for_you": %, "following": %, "profile": %, "search": %, "sound": %, "other": %} (Para ti, Siguiendo, Perfil personal, Buscar, Sonido, Otros). Pon null en las que no aparezcan; null entero si no hay esa pantalla
 - revenue: dinero ganado por el vídeo (recompensas / ingresos estimados) como número, sin símbolo; null si no aparece
 - caption: el título o descripción del vídeo tal como se lee en la captura (null si no aparece)
-- published: la fecha de publicación si se ve (texto tal cual), si no null"""
+- published: fecha y hora de publicación que sale bajo la miniatura (p. ej. "Publicado el 19 nov 2026, 13:23"), en formato "YYYY-MM-DD HH:MM" con la hora tal cual se ve (24 h); si falta la hora o la fecha, null
+- cover_text: el texto grande escrito en la miniatura/portada del vídeo (p. ej. "ABUELA PARTE 8"), null si no se lee"""
 
 
 def _prepare_image(data):
@@ -210,6 +211,7 @@ def extract_analytics(images):
     if data["sources"] and data["sources"].get("for_you") is not None and data.get("fyp_pct") is None:
         data["fyp_pct"] = data["sources"]["for_you"]
     data["revenue"] = to_num(raw.get("revenue"))
+    data["cover_text"] = str(raw.get("cover_text") or "").strip() or None
     data["caption"] = str(raw.get("caption") or "").strip() or None
     data["published"] = str(raw.get("published") or "").strip() or None
     return data

@@ -5,6 +5,7 @@ import re
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from flask import Flask, Response, flash, redirect, render_template, request, url_for
@@ -317,8 +318,9 @@ def _insert_snapshot(eid, label, d):
     prev = db.query("SELECT views, likes, comments, shares, saves FROM snapshots WHERE episode_id = %s ORDER BY taken_at DESC LIMIT 1",
                     (eid,), one=True) or {}
     for k in ("views", "likes", "comments", "shares", "saves"):
-        if d.get(k) is None:
-            d[k] = prev.get(k)
+        old, new = prev.get(k), d.get(k)
+        if new is None or (old and abs(new - old) <= 0.06 * max(old, 1)):
+            d[k] = old if old is not None else new
     db.query(
         """INSERT INTO snapshots(episode_id, label, views, likes, comments, shares, saves,
                avg_watch_s, full_watch_pct, new_followers, fyp_pct, retention, raw, revenue, sources)
@@ -439,9 +441,38 @@ def _norm(t):
     return re.sub(r"[^a-z0-9áéíóúñü ]+", " ", (t or "").lower()).split()
 
 
+def _pub(d):
+    m = re.search(r"(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})", str(d.get("published") or ""))
+    if not m:
+        return None
+    try:
+        return datetime(*map(int, m.groups()))
+    except ValueError:
+        return None
+
+
+def _num_tag(text):
+    m = re.search(r"(parte|día|dia)\s*(\d+)", (text or "").lower())
+    return (("dia" if m.group(1) in ("día", "dia") else "parte"), m.group(2)) if m else None
+
+
 def _match(d, eps):
-    """Episodio al que pertenece una captura: por el título que se lee o, si no, por las vistas."""
-    cap = set(_norm(d.get("caption")))
+    """Episodio de una captura: 1) fecha y hora de publicación, 2) texto de la portada o título, 3) vistas."""
+    when = _pub(d)
+    if when:
+        near = [e for e in eps if e["published_at"] and
+                abs((e["published_at"].astimezone(TZ).replace(tzinfo=None) - when).total_seconds()) <= 150]
+        dur = d.get("duration_s")
+        if len(near) > 1 and dur:
+            near = [e for e in near if e["ep_duration"] and abs(e["ep_duration"] - dur) <= 3] or near
+        if len(near) == 1:
+            return near[0]
+    tag = _num_tag(d.get("cover_text") or d.get("caption"))
+    if tag:
+        hits = [e for e in eps if _num_tag(e["title"]) == tag]
+        if len(hits) == 1:
+            return hits[0]
+    cap = set(_norm(d.get("caption") or d.get("cover_text")))
     best, score = None, 0.0
     if len(cap) >= 3:
         for e in eps:
@@ -748,12 +779,12 @@ def _import_rows(rows, series_name="escribirconpinti (Metricool)"):
         dur = analyzer.to_seconds(r.get("duration_s"))
         if ep:
             eid, upd = ep["id"], upd + 1
-            db.query("UPDATE episodes SET duration_s = COALESCE(duration_s, %s), series_id = CASE WHEN series_id = %s THEN %s ELSE series_id END WHERE id = %s",
-                     (dur, default_sid, sid, eid))
+            db.query("""UPDATE episodes SET duration_s = COALESCE(duration_s, %s), series_id = CASE WHEN series_id = %s THEN %s ELSE series_id END,
+                        published_at = (%s)::timestamp AT TIME ZONE 'UTC' WHERE id = %s""", (dur, default_sid, sid, pub, eid))
         else:
             eid, new = db.query(
                 """INSERT INTO episodes(series_id, title, script, duration_s, published_at, features, external_id)
-                   VALUES (%s, %s, '', %s, (%s)::timestamp AT TIME ZONE 'Europe/Andorra', '{}', %s) RETURNING id""",
+                   VALUES (%s, %s, '', %s, (%s)::timestamp AT TIME ZONE 'UTC', '{}', %s) RETURNING id""",
                 (sid, title, dur, pub, ext), one=True)["id"], new + 1
         if r.get("video_id"):
             db.query("UPDATE episodes SET tiktok_id = %s WHERE id = %s", (str(r["video_id"]), eid))

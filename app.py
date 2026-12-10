@@ -724,6 +724,11 @@ def generar():
         if not sid:
             flash("Elige una serie (créala en Series si no existe).")
             return redirect(url_for("generar"))
+        dia_n, gan = request.form.get("dia", type=int), request.form.get("ganadora", "").strip()
+        if dia_n and dia_n > 1 and gan:
+            w = (db.query("SELECT guide_winners FROM series WHERE id = %s", (sid,), one=True) or {}).get("guide_winners") or {}
+            w[str(dia_n - 1)] = gan
+            db.query("UPDATE series SET guide_winners = %s WHERE id = %s", (db.json_(w), sid))
         gid = db.query("INSERT INTO generations(series_id, idea, variants, status) VALUES (%s, %s, '[]', 'running') RETURNING id",
                        (sid, idea), one=True)["id"]
         threading.Thread(target=_generar_bg, args=(gid, sid, idea, n, st, request.form.get("dia", type=int)), daemon=True).start()

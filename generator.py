@@ -105,6 +105,8 @@ def build_prompt(series_id, idea, n, st, dia=None):
                          "mismos personajes y exactamente el mismo dilema (las dos opciones del cierre = las de la guía). Solo eliges CÓMO se cuenta: gancho, orden, gags y frases. "
                          "PROHIBIDO: inventar hechos importantes que no estén en la guía (secretos, motivos, promesas, emociones nuevas), revelar o adelantar lo de los días siguientes "
                          f"(el destinatario o el contenido de la carta, si papá vendrá…) y contradecir lo ya publicado:\n{ctxg}")
+    if dia and _winners(series_id, dia):
+        parts.append(_winners(series_id, dia))
     if dia:
         recent = sorted((r for r in data if r["script"].strip() and r.get("published_at")), key=lambda r: r["published_at"])[-2:]
         parts.append(f"ESTE ES EL EPISODIO Nº {dia} de la serie (Día/Parte {dia}): continúa la historia desde donde acabó el anterior, con los mismos personajes y tono, "
@@ -191,7 +193,7 @@ def _guide_ctx(series_id, dia):
         return None
     parsed = next((p for p in guia.parse(g)[1] if p["dia"] == dia), {"campos": []})
     return {"dia": dia, "texto": cur["texto"], "campos": {k.strip().lower(): v for k, v in parsed["campos"]}, "reglas": gp["reglas"],
-            "prohibido": gp["prohibido"], "historia": gp["historia"],
+            "prohibido": gp["prohibido"], "historia": gp["historia"], "votos": _winners(series_id, dia),
             "previos": [d["texto"][:1200] for d in days if dia - 2 <= d["dia"] < dia],
             "siguientes": [d["texto"][:700] for d in days if dia < d["dia"] <= dia + 3]}
 
@@ -232,7 +234,7 @@ def _audit_one(kind, v, gc):
            "Regla": {"reglas_fijas": gc["reglas"][:7000], "ficha_del_dia_PERMITIDO": gc["texto"]},
            "Prohibido": {"lo_prohibido": gc["prohibido"], "dias_siguientes": gc["siguientes"],
                          "ficha_del_dia_PERMITIDO": gc["texto"], "dias_anteriores_YA_PUBLICO": gc["previos"]},
-           "Historia": {"de_que_va_la_serie": gc["historia"], "dias_anteriores": gc["previos"], "dias_siguientes": gc["siguientes"],
+           "Historia": {"de_que_va_la_serie": gc["historia"], "votaciones_ya_decididas": gc.get("votos") or "(sin datos)", "dias_anteriores": gc["previos"], "dias_siguientes": gc["siguientes"],
                         "ficha_del_dia": gc["texto"]}}[kind]
     res = analyzer._ask(AUDITS[kind], json.dumps({**base, **ctx}, ensure_ascii=False), max_tokens=1200, model=GEN_MODEL, extra=guia.NO_THINK)
     return [f"{kind}: {str(x)[:220]}" for x in (res.get("violaciones") or []) if str(x).strip()][:3]
@@ -269,6 +271,20 @@ def _score(v, st, gc):
     return sc
 
 
+def _winners(series_id, dia):
+    """Votaciones ya decididas: texto para el prompt (la del día anterior manda en el arranque)."""
+    w = (db.query("SELECT guide_winners FROM series WHERE id = %s", (series_id,), one=True) or {}).get("guide_winners") or {}
+    past = sorted(((int(k), v) for k, v in w.items() if str(k).isdigit() and int(k) < dia and str(v).strip()), key=lambda x: x[0])
+    if not past:
+        return ""
+    out = "VOTACIONES YA DECIDIDAS POR EL PÚBLICO (son hechos de la historia):\n" + "\n".join(f"- Día {d}: ganó «{v}»" for d, v in past)
+    last = dict(past).get(dia - 1)
+    if last:
+        out += (f"\nEN EL DÍA {dia - 1} GANÓ «{last}»: este episodio arranca por ESA rama del campo «Engancha con el día siguiente» del día anterior; "
+                "la otra rama no ocurrió y no se menciona.")
+    return out
+
+
 def _words(script):
     return {w for w in re.findall(r"\w+", script.lower()) if len(w) > 3}
 
@@ -294,7 +310,7 @@ def _review(v, sc, others, st, repeated, gc=None):
                "conflictos_de_otras_variantes": others,
                "OBLIGATORIO": "esta variante repite la historia de otra: cambia su conflicto central" if repeated else None}
     if gc:
-        payload["guia"] = {"dia": gc["texto"], "reglas_fijas": gc["reglas"][:6000], "dias_siguientes_NO_adelantar": gc["siguientes"]}
+        payload["guia"] = {"votaciones": gc.get("votos") or None, "dia": gc["texto"], "reglas_fijas": gc["reglas"][:6000], "dias_siguientes_NO_adelantar": gc["siguientes"]}
     return analyzer._ask(REVIEW_SYSTEM + (GUIDE_REVIEW if gc else ""), json.dumps(payload, ensure_ascii=False, default=str), max_tokens=4000, model=GEN_MODEL, extra=guia.NO_THINK)
 
 

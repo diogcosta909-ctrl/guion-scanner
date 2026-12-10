@@ -24,7 +24,7 @@ Tu trabajo: corregir cada día para que, al convertirlo en guion, salga SIEMPRE 
 6) Ningún dilema, escena, giro o frase repetido o muy parecido a otro día (compara con los demás días y con los episodios ya publicados).
 7) Continuidad: cada día arranca de donde acabó el anterior y deja el siguiente enganchado; respeta la biblia, los personajes y el arco de la guía.
 8) Aplica las reglas y estudios aprendidos: repite lo que funciona y elimina lo que falló en vídeos reales.
-Reglas de edición: cambia SOLO lo que falla; si un día ya está bien, devuélvelo igual (estado "bien"). No cambies el arco general ni los hechos que otros días necesitan. Mantén EXACTAMENTE el mismo formato, cabeceras, campos y orden del bloque original (si el original tiene «Día 6 — título», «Dilema: A / B», etc., el corregido también). No añadas comentarios dentro del texto del día: las notas van en su campo.
+Reglas de edición: cambia SOLO lo que falla; si un día ya está bien, devuélvelo igual (estado "bien"). No cambies el arco general ni los hechos que otros días necesitan. Mantén EXACTAMENTE el mismo formato, cabeceras, campos y orden del bloque original (si el original tiene «Día 6 — título», «Dilema: A / B», etc., el corregido también). No añadas comentarios dentro del texto del día: las notas van en su campo. Si un campo dice «FALTA» (por ejemplo «Engancha con el día siguiente»), rellénalo tú con lo que se deduce del día siguiente y de los dilemas: qué cambia en el día N+1 según la opción que gane, sin romper la historia ni destapar nada. Si el autor dejó NOTAS con fallos conocidos de la guía (dilemas repetidos, reglas que chocan, escenarios repetidos), arréglalos en los días que te toca corregir sin tocar los días ya publicados.
 Responde SOLO con un JSON válido:
 {"dias":[{"dia":6,"estado":"bien|mejorado|rehecho","nota":"una frase con el veredicto del día","cambios":["qué cambiaste y por qué, breve"],"texto":"el bloque completo del día ya corregido"}]}
 Un elemento por cada día recibido, en el mismo orden y con el mismo número."""
@@ -68,11 +68,20 @@ def split_days(text):
     if len(marks) < 2:
         return text, []
     pre = text[:marks[0][1]].strip()
+    text = _cut_notes(text)[0]
     days = []
     for i, (n, at) in enumerate(marks):
         end = marks[i + 1][1] if i + 1 < len(marks) else len(text)
         days.append({"dia": n, "texto": text[at:end].strip()})
     return pre, days
+
+
+NOTES_RE = re.compile(r"^[ \t>#*_\-–—•]*(?:lo que sigue sin cuadrar|notas? del autor|pendiente de revisar)\b.*$", re.I | re.M)
+
+
+def _cut_notes(text):
+    m = NOTES_RE.search(text)
+    return (text[:m.start()].rstrip(), text[m.start():].strip()) if m else (text, "")
 
 
 def day_block(guide, dia):
@@ -145,9 +154,12 @@ def _norm_day(item, orig):
     return {"dia": orig["dia"], "estado": estado, "nota": str(item.get("nota") or "")[:300], "cambios": cambios, "texto": texto}
 
 
-def review(series_id, text):
+def review(series_id, text, published=0):
     """Corrige la guía. Devuelve (guía corregida, revisión)."""
     ctx = _context(series_id)
+    notes = _cut_notes(text)[1]
+    if notes:
+        ctx += "\n\nNOTAS DEL AUTOR SOBRE FALLOS CONOCIDOS DE LA GUÍA (arréglalos):\n" + notes[:4000]
     pre, days = split_days(text)
     if not days:
         if len(text) > SINGLE_MAX:
@@ -161,10 +173,15 @@ def review(series_id, text):
         dias = [{"dia": c.get("dia"), "estado": c.get("estado") or "mejorado", "nota": str(c.get("nota") or "")[:300],
                  "cambios": [str(x)[:300] for x in (c.get("cambios") or [])][:6]} for c in (r.get("cambios") or []) if isinstance(c, dict)]
         return guide, {"dias": dias, "n": len(dias)}
-    batches = _batches(days)
+    pub = [d for d in days if d["dia"] <= published]
+    days_todo = [d for d in days if d["dia"] > published]
+    if not days_todo:
+        raise ValueError("Todos los días están marcados como ya publicados; no queda nada que corregir.")
+    batches = _batches(days_todo)
     _set(total=len(batches), done=0)
     arc = "\n".join(f"- Día {d['dia']}: {_head(d['texto'])}" for d in days)
-    done_days, fixed_heads = [], []
+    done_days = [{"dia": d["dia"], "estado": "publicado", "nota": "Ya publicado: no se toca.", "cambios": [], "texto": d["texto"]} for d in pub]
+    fixed_heads = [f"- Día {d['dia']} (YA PUBLICADO, no se toca): {_head(d['texto'], 330)}" for d in pub]
     for i, b in enumerate(batches):
         body = "\n\n=====\n\n".join(d["texto"] for d in b)
         content = (f"{ctx}\n\nPREÁMBULO DE LA GUÍA:\n{pre or '(ninguno)'}\n\n"
@@ -179,7 +196,7 @@ def review(series_id, text):
             fixed_heads.append(f"- Día {nd['dia']}: {_head(nd['texto'])}")
         _set(done=i + 1)
     guide = "\n\n".join(([pre] if pre else []) + [d["texto"] for d in done_days])
-    review_ = {"dias": [{k: v for k, v in d.items() if k != "texto"} for d in done_days], "n": len(done_days)}
+    review_ = {"dias": [{k: v for k, v in d.items() if k != "texto"} for d in done_days], "n": len(done_days), "publicados": published}
     try:
         info = "\n".join(f"- Día {d['dia']} [{d['estado']}]: {_head(d['texto'], 260)} · {d['nota']}" for d in done_days)
         s = analyzer._ask(SUMMARY_SYSTEM, f"{ctx}\n\nGUÍA CORREGIDA:\n{info}", 1800, generator.GEN_MODEL, NO_THINK)
@@ -194,17 +211,17 @@ def save(series_id, guide, orig, review_):
              (guide, orig, db.json_(review_), series_id))
 
 
-def start(series_id, text):
+def start(series_id, text, published=0):
     if is_running():
         return False
     _set(running=True, series_id=series_id, total=0, done=0, error=None, ok=False, started=time.time())
-    threading.Thread(target=_run, args=(series_id, text), daemon=True).start()
+    threading.Thread(target=_run, args=(series_id, text, published), daemon=True).start()
     return True
 
 
-def _run(series_id, text):
+def _run(series_id, text, published=0):
     try:
-        guide, rev = review(series_id, text)
+        guide, rev = review(series_id, text, published)
         cur = db.query("SELECT guide, guide_orig FROM series WHERE id = %s", (series_id,), one=True)
         orig = cur["guide_orig"] if cur["guide_orig"] and text.strip() == cur["guide"].strip() else text
         save(series_id, guide, orig, rev)

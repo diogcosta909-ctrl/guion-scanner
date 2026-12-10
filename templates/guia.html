@@ -6,6 +6,7 @@
 <label>Serie a la que pertenece</label>{{ series_field(names, serie.name if serie else '') }}
 <label>Pega la guía entera (todos los días con su dilema)</label>
 <textarea name="guia" style="min-height:200px;font-family:inherit" placeholder="Día 1 — …&#10;Día 2 — …" required></textarea>
+<label>Días ya publicados (no se tocan)</label><input type="number" name="publicados" min="0" placeholder="Ej.: 7 → corrige del día 8 en adelante">
 <p class="sub">Cada día debe empezar con «Día 1», «Día 2»… La IA corrige cada día con lo aprendido (qué funciona y qué no) y te devuelve la guía entera corregida. Queda guardada en la serie: cuando pidas «el día 6», el generador ya sabe de qué va.</p>
 <button class="btn" type="submit">🔧 Corregir guía</button></form>
 {% set done = rows|selectattr('has')|list %}
@@ -13,18 +14,18 @@
 {% if serie and serie.guide %}{% set rv = serie.guide_review or {} %}
 <div class="card"><h2>{{ serie.name }} <span class="sub">· {{ ndays }} días · corregida {{ serie.guide_at|local }}</span></h2>
 {% if rv.resumen %}<p>{{ rv.resumen }}</p>{% endif %}
-{% set cnt = {'bien':0,'mejorado':0,'rehecho':0} %}{% for d in rv.dias or [] %}{% if cnt.update({d.estado: cnt.get(d.estado,0)+1}) %}{% endif %}{% endfor %}
-<div class="chk4"><span class="pill ok">{{ cnt.bien }} bien</span><span class="pill mid">{{ cnt.mejorado }} mejorados</span><span class="pill no">{{ cnt.rehecho }} rehechos</span></div>
+{% set cnt = {'bien':0,'mejorado':0,'rehecho':0,'publicado':0} %}{% for d in rv.dias or [] %}{% if cnt.update({d.estado: cnt.get(d.estado,0)+1}) %}{% endif %}{% endfor %}
+<div class="chk4"><span class="pill">{{ cnt.publicado }} publicados</span><span class="pill ok">{{ cnt.bien }} bien</span><span class="pill mid">{{ cnt.mejorado }} mejorados</span><span class="pill no">{{ cnt.rehecho }} rehechos</span></div>
 {% if rv.flojos %}<span class="hd bad">Días más arriesgados</span><ul class="pts bad">{% for f in rv.flojos %}<li>Día {{ f.dia }}: {{ f.motivo }}</li>{% endfor %}</ul>{% endif %}
 {% if rv.repetidos %}<span class="hd mid">Se parecen entre sí</span><ul class="pts mid">{% for f in rv.repetidos %}<li>Días {{ f.dias|join(' y ') }}: {{ f.motivo }}</li>{% endfor %}</ul>{% endif %}
 {% if rv.huecos %}{{ '' }}<span class="hd note">Huecos del arco</span><ul class="pts note">{% for h in rv.huecos %}<li>{{ h }}</li>{% endfor %}</ul>{% endif %}
 </div>
 <div class="card"><h2>Día a día</h2>
-{% for d in rv.dias or [] %}<details class="est"><summary><b>Día {{ d.dia }}</b> <span class="pill {{ {'bien':'firme','mejorado':'probable','rehecho':'flojo'}.get(d.estado,'débil') }}">{{ d.estado }}</span></summary>
+{% for d in rv.dias or [] %}<details class="est"><summary><b>Día {{ d.dia }}</b> <span class="pill {{ {'bien':'firme','mejorado':'probable','rehecho':'flojo','publicado':'débil'}.get(d.estado,'débil') }}">{{ d.estado }}</span></summary>
 {% if d.nota %}<p>{{ d.nota }}</p>{% endif %}{% if d.cambios %}<ul class="pts mid">{% for c in d.cambios %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}</details>{% endfor %}</div>
 <div class="card"><h2>Guía corregida</h2><pre id="gcorr">{{ serie.guide }}</pre>
 <div class="row" style="margin-top:10px"><button class="btn sm" data-copy="gcorr">Copiar guía</button>
-<form method="post" action="{{ url_for('guia_recorregir', sid=serie.id) }}" data-busy="Enviando…" style="display:inline"><button class="btn sm sec">Volver a corregir</button></form></div>
+<form method="post" action="{{ url_for('guia_recorregir', sid=serie.id) }}" data-busy="Enviando…" class="row"><input type="number" name="publicados" min="0" value="{{ rv.publicados or '' }}" placeholder="publicados" style="width:110px"><button class="btn sm sec">Volver a corregir</button></form></div>
 <details style="margin-top:12px"><summary>Ver la guía original que pegaste</summary><pre>{{ serie.guide_orig }}</pre></details>
 <details><summary>Editar a mano y guardar</summary><form method="post" action="{{ url_for('guia_guardar', sid=serie.id) }}"><textarea name="guia" style="min-height:240px;font-family:inherit">{{ serie.guide }}</textarea><p><button class="btn sm">Guardar</button></p></form></details></div>
 {% endif %}{% endblock %}

@@ -793,7 +793,7 @@ def guia_page():
             flash("Pon la serie y pega la guía.")
             return redirect(url_for("guia_page"))
         sid = _series_id(name)
-        if not guia.start(sid, text):
+        if not guia.start(sid, text, request.form.get("publicados", type=int) or 0):
             flash("Ya hay una guía corrigiéndose; espera a que termine.")
         return redirect(url_for("guia_page", serie=sid))
     sid = request.args.get("serie", type=int)
@@ -814,10 +814,10 @@ def guia_estado():
 
 @app.post("/guia/<int:sid>/recorregir")
 def guia_recorregir(sid):
-    row = db.query("SELECT guide FROM series WHERE id = %s", (sid,), one=True)
+    row = db.query("SELECT guide, guide_review FROM series WHERE id = %s", (sid,), one=True)
     if not row or not row["guide"].strip():
         flash("Esa serie no tiene guía guardada.")
-    elif not guia.start(sid, row["guide"]):
+    elif not guia.start(sid, row["guide"], request.form.get("publicados", type=int) or (row["guide_review"] or {}).get("publicados", 0)):
         flash("Ya hay una guía corrigiéndose; espera a que termine.")
     return redirect(url_for("guia_page", serie=sid))
 

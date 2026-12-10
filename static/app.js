@@ -27,6 +27,10 @@ const tick=async()=>{try{const s=await (await fetch('/guia/estado')).json();
 const el=sp.querySelector('.st');if(el)el.textContent=s.running?(s.total?('Corrigiendo… '+s.done+'/'+s.total+' tandas de días'):'Leyendo la guía…'):'';
 if(s.running)setTimeout(tick,3000);else location.reload()}catch(_){setTimeout(tick,5000)}};tick()})();
 
+(function(){const bx=document.querySelector('[data-gen]');if(!bx)return;
+const tick=async()=>{try{const s=await (await fetch('/generar/'+bx.dataset.gen+'/estado')).json();
+if(s.status==='running')setTimeout(tick,3000);else location.reload()}catch(_){setTimeout(tick,5000)}};tick()})();
+
 (function(){const sel=document.querySelector('select[name=series_id]');if(!sel)return;
 const panels=[...document.querySelectorAll('[data-gsid]')];if(!panels.length)return;const dia=document.querySelector('input[name=dia]');
 const upd=()=>{panels.forEach(p=>p.hidden=p.dataset.gsid!=sel.value)};

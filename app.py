@@ -3,6 +3,7 @@ import io
 import json
 import os
 import re
+import threading
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -723,13 +724,9 @@ def generar():
         if not sid:
             flash("Elige una serie (créala en Series si no existe).")
             return redirect(url_for("generar"))
-        try:
-            variants = generator.generate(sid, idea, n, st, request.form.get("dia", type=int))
-        except Exception as exc:
-            flash(f"No pude generar los guiones: {exc}")
-            return redirect(url_for("generar"))
-        gid = db.query("INSERT INTO generations(series_id, idea, variants) VALUES (%s, %s, %s) RETURNING id",
-                       (sid, idea, db.json_(variants)), one=True)["id"]
+        gid = db.query("INSERT INTO generations(series_id, idea, variants, status) VALUES (%s, %s, '[]', 'running') RETURNING id",
+                       (sid, idea), one=True)["id"]
+        threading.Thread(target=_generar_bg, args=(gid, sid, idea, n, st, request.form.get("dia", type=int)), daemon=True).start()
         return redirect(url_for("generacion", gid=gid))
     guides = {}
     for r in db.query("SELECT id, name, guide, guide_review, guide_at FROM series WHERE guide <> ''"):
@@ -744,12 +741,35 @@ def generar():
     return render_template("generar.html", series=series, st=st, history=history, guides=guides)
 
 
+def _generar_bg(gid, sid, idea, n, st, dia):
+    try:
+        variants = generator.generate(sid, idea, n, st, dia)
+        db.query("UPDATE generations SET variants = %s, status = 'done', error = '' WHERE id = %s", (db.json_(variants), gid))
+    except Exception as exc:
+        db.query("UPDATE generations SET status = 'error', error = %s WHERE id = %s", (str(exc)[:1200], gid))
+
+
+def _gen_state(g):
+    if g["status"] == "running" and (datetime.now(g["created_at"].tzinfo) - g["created_at"]).total_seconds() > 720:
+        return "interrupted"
+    return g["status"]
+
+
+@app.get("/generar/<int:gid>/estado")
+def generacion_estado(gid):
+    g = db.query("SELECT status, created_at FROM generations WHERE id = %s", (gid,), one=True)
+    return jsonify({"status": _gen_state(g) if g else "missing"})
+
+
 @app.get("/generar/<int:gid>")
 def generacion(gid):
     g = db.query("""SELECT g.*, s.name AS series FROM generations g LEFT JOIN series s ON s.id = g.series_id
                     WHERE g.id = %s""", (gid,), one=True)
     if not g:
         return "No existe esa generación", 404
+    g["state"] = _gen_state(g)
+    if g["state"] != "done":
+        return render_template("generacion.html", g=g)
     for v in g["variants"]:
         v["text"] = generator.assemble(v)
     return render_template("generacion.html", g=g)

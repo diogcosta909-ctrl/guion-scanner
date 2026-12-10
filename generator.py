@@ -139,7 +139,7 @@ def score_variant(script, st):
 
 
 REPAIR_ROUNDS = int(os.environ.get("GEN_REPAIR_ROUNDS", "3"))
-BUDGET_S = int(os.environ.get("GEN_BUDGET_S", "170"))
+BUDGET_S = int(os.environ.get("GEN_BUDGET_S", "300"))
 
 REVIEW_SYSTEM = """Eres el editor de guiones de una serie de vídeos cortos virales de TikTok. Recibes un guion, los puntos del checklist que NO cumple (con su valor actual y el objetivo) y los conflictos de las otras variantes. Reescribe el guion para que cumpla TODO el checklist y quede sólido, cambiando lo mínimo: mismos personajes, voz y conflicto central.
 Reglas de edición: 0) la duración es OBLIGATORIA: mínimo y máximo exactos indicados en «objetivo»; cuenta las palabras de todas las líneas y ajusta hasta quedar dentro (si falta, añade tensión útil, no relleno; si sobra, recorta); 1) giro emocional antes del segundo indicado: quita o junta las líneas previas, nada de preámbulo; 2) lección corta, sin repetir la misma idea en varias líneas; 3) cero relleno: cada línea avanza la lección o la tensión; 4) el dilema final no debe estar resuelto por la lección: las dos etiquetas son opciones defendibles, sin respuesta correcta; 5) gancho en la primera línea que duela o abra un misterio que el final resuelve; 6) el conflicto central debe ser distinto al de las otras variantes. Mantén el formato «L01 Personaje: texto» con numeración continua.
@@ -170,7 +170,7 @@ def _review(v, sc, others, st, repeated):
                                     "leccion_s": t.get("lesson_s"), "lineas_leccion": ai.get("lesson_lines"), "linea_dilema": ai.get("dilema_line")},
                "conflictos_de_otras_variantes": others,
                "OBLIGATORIO": "esta variante repite la historia de otra: cambia su conflicto central" if repeated else None}
-    return analyzer._ask(REVIEW_SYSTEM, json.dumps(payload, ensure_ascii=False, default=str), max_tokens=4000, model=GEN_MODEL)
+    return analyzer._ask(REVIEW_SYSTEM, json.dumps(payload, ensure_ascii=False, default=str), max_tokens=4000, model=GEN_MODEL, extra=guia.NO_THINK)
 
 
 def _refine(v, others, st, deadline, repeated=False):
@@ -207,7 +207,7 @@ def _refine(v, others, st, deadline, repeated=False):
 
 def generate(series_id, idea, n, st, dia=None):
     started = time.time()
-    raw = analyzer._ask(GEN_SYSTEM, build_prompt(series_id, idea, n, st, dia), max_tokens=7000, model=GEN_MODEL)
+    raw = analyzer._ask(GEN_SYSTEM, build_prompt(series_id, idea, n, st, dia), max_tokens=7000, model=GEN_MODEL, extra=guia.NO_THINK)
     variants = [v for v in raw.get("variants") or [] if isinstance(v, dict) and str(v.get("script", "")).strip()]
     if not variants:
         raise ValueError("Claude no devolvió ninguna variante")

@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block body %}
+<h1>Playbook</h1>
+<div class="card"><p class="sub" style="margin-top:0">Reglas aprendidas de tus vídeos ({{ n }} con analíticas). Con pocos vídeos son hipótesis, no verdades: la confianza sube con el número de episodios.</p>
+<div class="row"><form method="post" action="{{ url_for('playbook_recalcular') }}"><button class="btn sec sm">🔄 Recalcular patrones</button></form>
+<form method="post" action="{{ url_for('playbook_claude') }}" data-busy="Claude está pensando…"><button class="btn sm">🧠 Redactar con Claude</button></form></div></div>
+<div class="card">{% for r in rules %}<div class="rule {{ '' if r.active else 'off' }}"><div>{{ r.text }}<div class="sub">{{ {'auto':'automática','claude':'Claude','manual':'mía'}[r.source] }} · {{ r.evidence_n }} vídeos</div></div>
+<span class="pill {{ r.confidence }}">{{ r.confidence }}</span>
+<form method="post" action="{{ url_for('playbook_toggle', rid=r.id) }}"><button class="btn sec sm">{{ '⏸' if r.active else '▶' }}</button></form>
+<form method="post" action="{{ url_for('playbook_borrar', rid=r.id) }}"><button class="btn red sm">✕</button></form></div>
+{% else %}<div class="empty">Aún no hay reglas. Se crean solas cuando haya varios episodios con analíticas.</div>{% endfor %}</div>
+<form class="card" method="post" action="{{ url_for('playbook_regla') }}"><label>Añadir regla propia</label><input name="text" placeholder="Ej.: el giro siempre antes del segundo 12"><p><button class="btn sm">Añadir</button></p></form>{% endblock %}

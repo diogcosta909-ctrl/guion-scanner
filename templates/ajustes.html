@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block body %}
+<h1>Ajustes</h1>
+<div class="card"><h2>Claude</h2>
+<p>Clave API: <b class="{{ 'ok' if estado.api_key else 'no' }}">{{ 'configurada' if estado.api_key else 'falta ANTHROPIC_API_KEY' }}</b><br>
+<span class="sub">Lectura y clasificación: {{ estado.extract_model }} · Generación: {{ estado.gen_model }}</span></p>
+<form method="post" action="{{ url_for('ajustes_probar') }}" data-busy="Probando…"><button class="btn sec sm">Probar Claude</button></form></div>
+<form class="card" method="post"><h2>Objetivos del guion</h2>
+<div class="grid g3">{% for k,l in [('duration_min','Duración mín (s)'),('duration_max','Duración máx (s)'),('reveal_max_s','Giro antes del s'),('lesson_max_s','Lección máx (s)'),('variants','Variantes por defecto')] %}
+<div><label>{{ l }}</label><input name="{{ k }}" inputmode="decimal" value="{{ st[k]|int }}"></div>{% endfor %}</div>
+<label>Checklist (una regla por línea)</label><textarea name="checklist" style="min-height:200px;font-family:inherit">{{ st.checklist }}</textarea>
+<p><button class="btn">Guardar</button></p></form>
+<div class="card"><h2>Copia de seguridad</h2><a class="btn sec sm" href="{{ url_for('exportar') }}">Descargar todo (.json)</a></div>{% endblock %}

@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block body %}
+<h1>Series</h1>
+<form class="card" method="post" action="{{ url_for('series_nueva') }}"><div class="row"><input name="name" placeholder="Nombre de la serie" style="flex:1"><button class="btn">Crear</button></div></form>
+{% for s in series %}<form class="card" method="post" action="{{ url_for('series_guardar', sid=s.id) }}"><h2>{{ s.name }} <span class="sub">· {{ s.n }} episodios</span></h2>
+<label>Biblia: personajes, tono, reglas fijas, lo que nunca se repite</label><textarea name="bible" style="font-family:inherit">{{ s.bible }}</textarea><p><button class="btn sm">Guardar</button></p></form>
+{% else %}<div class="card empty">Aún no hay series.</div>{% endfor %}{% endblock %}

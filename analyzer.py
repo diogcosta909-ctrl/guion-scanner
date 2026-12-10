@@ -87,9 +87,9 @@ def _json_from(text):
     return json.loads(text[start:end + 1])
 
 
-def _ask(system, content, max_tokens=1500):
+def _ask(system, content, max_tokens=1500, model=None):
     msg = client().messages.create(
-        model=MODEL,
+        model=model or MODEL,
         max_tokens=max_tokens,
         system=system,
         messages=[{"role": "user", "content": content}],
@@ -199,3 +199,19 @@ def extract_analytics(images):
             ret.append({"t": t, "pct": pct})
     data["retention"] = sorted({p["t"]: p for p in ret}.values(), key=lambda p: p["t"])
     return data
+
+
+def ping():
+    msg = client().messages.create(model=MODEL, max_tokens=20,
+                                   messages=[{"role": "user", "content": "Responde solo: ok"}])
+    return "".join(b.text for b in msg.content if b.type == "text").strip()
+
+
+def span_times(lines, dur, first, last):
+    """Segundo de inicio y de fin (estimados por palabras) de las líneas first..last."""
+    total = sum(len(l["text"].split()) for l in lines)
+    if not total or not dur:
+        return None
+    before = sum(len(l["text"].split()) for l in lines if l["n"] < first)
+    through = sum(len(l["text"].split()) for l in lines if l["n"] <= last)
+    return before / total * dur, through / total * dur

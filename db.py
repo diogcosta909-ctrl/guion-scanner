@@ -31,7 +31,45 @@ CREATE TABLE IF NOT EXISTS snapshots (
   raw JSONB
 );
 CREATE INDEX IF NOT EXISTS snapshots_episode_idx ON snapshots(episode_id);
+ALTER TABLE series ADD COLUMN IF NOT EXISTS bible TEXT NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS rules (
+  id SERIAL PRIMARY KEY,
+  text TEXT NOT NULL,
+  source TEXT NOT NULL,
+  evidence_n INT NOT NULL DEFAULT 0,
+  confidence TEXT NOT NULL DEFAULT 'débil',
+  active BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS generations (
+  id SERIAL PRIMARY KEY,
+  series_id INT REFERENCES series(id) ON DELETE SET NULL,
+  idea TEXT,
+  variants JSONB NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value JSONB NOT NULL
+);
 """
+
+DEFAULTS = {
+    "duration_min": 62,
+    "duration_max": 68,
+    "reveal_max_s": 30,
+    "lesson_max_s": 15,
+    "variants": 3,
+    "checklist": "\n".join([
+        "Gancho en el segundo 0: frase que duele o pregunta, en segunda persona",
+        "Giro emocional antes del segundo 30",
+        "Una lección o truco concreto y corto",
+        "Cero relleno: cada línea avanza la lección o la tensión",
+        "Cierra sin resolver, con un dilema sin respuesta correcta",
+        "Opciones del dilema cortas (máximo 25 caracteres)",
+        "Nada repetido de episodios anteriores",
+    ]),
+}
 
 
 def connect():
@@ -60,3 +98,16 @@ def query(sql, params=(), one=False):
 
 def json_(value):
     return psycopg2.extras.Json(value)
+
+
+def get_settings():
+    out = dict(DEFAULTS)
+    for r in query("SELECT key, value FROM settings"):
+        out[r["key"]] = r["value"]
+    return out
+
+
+def save_settings(values):
+    for k, v in values.items():
+        query("INSERT INTO settings(key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+              (k, json_(v)))

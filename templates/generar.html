@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block body %}
+<h1>Generar guion</h1>
+{% if not series %}<div class="card empty">Primero crea una serie.<br><br><a class="btn" href="{{ url_for('series_page') }}">Ir a Series</a></div>{% else %}
+<form class="card" method="post" data-busy="Escribiendo y puntuando… (puede tardar un minuto)">
+<label>Serie</label><select name="series_id">{% for s in series %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select>
+<label>Idea (opcional)</label><textarea name="idea" style="min-height:90px;font-family:inherit" placeholder="Déjalo vacío y Claude propone."></textarea>
+<label>Variantes</label><select name="n">{% for i in range(1,6) %}<option {{ 'selected' if i==st.variants|int }}>{{ i }}</option>{% endfor %}</select>
+<p class="sub">Usa la biblia de la serie, el checklist, las reglas activas y tus mejores y peores episodios.</p>
+<button class="btn" type="submit">✨ Generar</button></form>
+{% if history %}<div class="card"><h2>Anteriores</h2>{% for h in history %}<a class="rule" href="{{ url_for('generacion', gid=h.id) }}"><div>{{ h.idea or 'Idea libre' }}<div class="sub">{{ h.series }} · {{ h.n }} variantes · {{ h.created_at|local }}</div></div></a>{% endfor %}</div>{% endif %}{% endif %}{% endblock %}

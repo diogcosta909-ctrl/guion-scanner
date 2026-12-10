@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block body %}
+<p class="sub"><a href="{{ url_for('generar') }}">← Generar</a> · {{ g.series }}</p><h1>Variantes</h1>
+{% for v in g.variants %}<div class="card"><div class="row" style="justify-content:space-between"><div><b>{{ v.title }}</b><div class="sub">{{ v.why }}</div></div><div class="score {{ 'ok' if v.score>=80 else 'no' if v.score<50 }}">{{ v.score }}</div></div>
+<table style="margin:8px 0">{% for c in v.checks %}<tr><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else '✗' }}</td><td>{{ c.label }}</td><td class="sub">{{ c.value }}</td></tr>{% endfor %}</table>
+{% if v.note %}<div class="sub">{{ v.note }}</div>{% endif %}
+<pre id="v{{ loop.index }}">{{ v.text }}</pre>
+<div class="row" style="margin-top:10px"><button class="btn sm" data-copy="v{{ loop.index }}">Copiar</button>
+<form method="post" action="{{ url_for('generacion_guardar', gid=g.id, idx=loop.index0) }}"><button class="btn sec sm">Guardar como episodio</button></form></div></div>{% endfor %}{% endblock %}

@@ -1,53 +1,54 @@
-{% extends "base.html" %}
-{% block body %}
-{% set f = ep.features %}{% set t = f.timing or {} %}{% set ai = f.ai or {} %}
-<div class="card">
-  <b>{{ ep.title }}</b>
-  <div class="mut">{{ ep.series }} · publicado {{ ep.published_at|local }}</div>
-  <div class="grid">
-    <div><small>Duración</small>{{ f.duration_s|num(0) }} s{% if f.duration_source == 'estimada' %}*{% endif %}</div>
-    <div><small>Líneas</small>{{ f.n_lines|num }}</div>
-    <div><small>Palabras</small>{{ f.n_words|num }}</div>
-    <div><small>Gancho</small>{{ ai.hook_type or '—' }}</div>
-    <div><small>Giro en</small>{{ t.reveal_t|unit(0, 's') }}</div>
-    <div><small>Lección</small>{{ t.lesson_s|unit(0, 's') }}</div>
-    <div><small>Gags</small>{{ t.gag_s|unit(0, 's') }}</div>
-    <div><small>Dilema en</small>{{ t.dilema_t|unit(0, 's') }}</div>
-    <div><small>Dilema</small>{{ ai.dilema_type or '—' }}</div>
-  </div>
-  {% if ai.notes %}<p class="mut">{{ ai.notes }}</p>{% endif %}
-  <form method="post" action="{{ url_for('reanalizar', eid=ep.id) }}"><button style="background:var(--line);color:var(--tx)">Reanalizar guion</button></form>
-</div>
+{% extends "base.html" %}{% block body %}
+<p class="sub"><a href="{{ url_for('episodios') }}">← Episodios</a> · {{ ep.series }}</p>
+<h1>{{ ep.title }}</h1>
+<div class="grid g4" style="margin-bottom:14px">
+<div class="kpi"><b>{{ ep.views|num }}</b><span>vistas</span></div>
+<div class="kpi"><b>{{ ep.m.ret14|unit(0,'%') }}</b><span>ret. a 14 s</span></div>
+<div class="kpi"><b>{{ ep.m.full_watch_pct|unit(1,'%') }}</b><span>completo</span></div>
+<div class="kpi"><b>{{ ep.avg_watch_s|unit(1,'s') }}</b><span>media vista</span></div>
+<div class="kpi"><b>{{ ep.likes|num }}</b><span>me gusta</span></div>
+<div class="kpi"><b>{{ ep.comments|num }}</b><span>comentarios</span></div>
+<div class="kpi"><b>{{ ep.saves|num }}</b><span>guardados</span></div>
+<div class="kpi"><b>{{ ep.shares|num }}</b><span>compartidos</span></div></div>
+{% if chart %}<div class="card"><h2>Curva de retención</h2>{{ chart }}{{ legend }}</div>{% endif %}
+<div class="card"><h2>Estructura del guion</h2>
+<div class="grid g4">
+<div class="kpi"><b>{{ f.duration_s|unit(0,'s') }}</b><span>duración ({{ f.duration_source or '—' }})</span></div>
+<div class="kpi"><b>{{ t.reveal_t|unit(0,'s') }}</b><span>giro</span></div>
+<div class="kpi"><b>{{ t.lesson_s|unit(0,'s') }}</b><span>lección</span></div>
+<div class="kpi"><b>{{ f.n_words|num }}</b><span>palabras</span></div></div>
+{% if ai %}<table style="margin-top:10px">
+{% for k,l in [('hook_type','Gancho'),('hook_line','Línea del gancho'),('reveal_line','Línea del giro'),('dilema_type','Dilema'),('open_loop','Misterio abierto'),('notes','Notas')] %}
+{% if ai.get(k) is not none and ai.get(k) != '' %}<tr><th>{{ l }}</th><td>{{ 'sí' if ai[k] is sameas true else ai[k] }}</td></tr>{% endif %}{% endfor %}</table>
+{% else %}<p class="sub">Sin clasificar por Claude todavía.</p>{% endif %}
+<form method="post" action="{{ url_for('reanalizar', eid=ep.id) }}" style="margin-top:10px" data-busy="Analizando…"><button class="btn sec sm">Reanalizar con Claude</button></form></div>
 
-{% for s in ep.snapshots %}
-<div class="card">
-  <b>Analíticas · {{ s.label }}</b> <span class="mut">{{ s.taken_at|local }}</span>
-  <div class="grid">
-    <div><small>Vistas</small>{{ s.views|num }}</div>
-    <div><small>Me gusta</small>{{ s.likes|num }}</div>
-    <div><small>Comentarios</small>{{ s.comments|num }}</div>
-    <div><small>Compartidos</small>{{ s.shares|num }}</div>
-    <div><small>Guardados</small>{{ s.saves|num }}</div>
-    <div><small>Seguidores</small>{{ s.new_followers|num }}</div>
-    <div><small>Prom. visto</small>{{ s.avg_watch_s|num(1) }}</div>
-    <div><small>Completo %</small>{{ s.full_watch_pct|num(1) }}</div>
-    <div><small>Para ti %</small>{{ s.fyp_pct|num(1) }}</div>
-  </div>
-  {% if s.retention %}
-  <table><tr><th>Segundo</th><th>Retención</th></tr>
-  {% for p in s.retention %}<tr><td>{{ p.t }} s</td><td>{{ p.pct|num(0) }} %</td></tr>{% endfor %}</table>
-  {% endif %}
-</div>
-{% endfor %}
+<div class="card"><h2>Analíticas</h2>
+{% for s in ep.snapshots %}<div class="rule"><div><b>{{ s.label }}</b> <span class="sub">{{ s.taken_at|local }} · {{ s.views|unit(0,'vistas') }} · completo {{ s.full_watch_pct|unit(1,'%') }}</span>
+{% if s.retention %}<div class="sub">{% for p in s.retention %}{{ p.t }}s={{ p.pct|num }}%{{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}</div>
+<form method="post" action="{{ url_for('borrar_snapshot', sid=s.id) }}"><button class="btn red sm">✕</button></form></div>
+{% else %}<p class="sub">Sin datos aún. Sube capturas de TikTok Studio o escríbelos a mano.</p>{% endfor %}
+<details><summary>📷 Subir capturas</summary>
+<form method="post" action="{{ url_for('analitica', eid=ep.id) }}" enctype="multipart/form-data" data-busy="Leyendo capturas…">
+<label>Hasta 6 capturas</label><input type="file" name="capturas" accept="image/*" multiple required>
+<label>Momento</label><select name="label"><option>24h</option><option>72h</option><option>otro</option></select>
+<p><button class="btn">Leer con Claude</button></p></form></details>
+<details><summary>✍ Introducir a mano</summary>
+<form method="post" action="{{ url_for('manual', eid=ep.id) }}">
+<div class="grid g3">{% for k,l in [('views','Vistas'),('likes','Me gusta'),('comments','Comentarios'),('shares','Compartidos'),('saves','Guardados'),('new_followers','Seguidores'),('full_watch_pct','% completo'),('avg_watch_s','Media vista (s)'),('fyp_pct','% Para ti')] %}
+<div><label>{{ l }}</label><input name="{{ k }}" inputmode="decimal"></div>{% endfor %}</div>
+<label>Retención: segundo=porcentaje, separados por comas (ej. 1=93, 14=53, 27=40)</label><input name="retention" placeholder="1=93, 14=53">
+<label>Momento</label><select name="label"><option>24h</option><option>72h</option><option>otro</option></select>
+<p><button class="btn">Guardar datos</button></p></form></details></div>
 
-<form method="post" action="{{ url_for('analitica', eid=ep.id) }}" enctype="multipart/form-data" class="card">
-  <b>Subir analíticas</b>
-  <label>Capturas (métricas y retención, hasta 6)</label>
-  <input type="file" name="capturas" accept="image/*" multiple required>
-  <label>Momento</label>
-  <select name="label"><option>24h</option><option>72h</option><option>otro</option></select>
-  <button>Leer y guardar</button>
-</form>
-
-<div class="card"><b>Guion</b><pre>{{ ep.script }}</pre></div>
+<div class="card"><h2>Guion</h2><pre>{{ ep.script }}</pre></div>
+<details class="card"><summary>Editar o borrar</summary>
+<form method="post" action="{{ url_for('editar', eid=ep.id) }}" data-busy="Guardando…">
+<label>Serie</label><input name="series" list="sl" value="{{ ep.series }}"><datalist id="sl">{% for s in series %}<option value="{{ s }}">{% endfor %}</datalist>
+<label>Título</label><input name="title" value="{{ ep.title }}">
+<label>Duración real (s)</label><input name="duration_s" inputmode="decimal" value="{{ ep.ep_duration or '' }}">
+<label>Publicado</label><input type="datetime-local" name="published_at" value="{{ ep.published_at.astimezone().strftime('%Y-%m-%dT%H:%M') if ep.published_at else '' }}">
+<label>Guion</label><textarea name="script" style="min-height:220px">{{ ep.script }}</textarea>
+<p><button class="btn">Guardar cambios</button></p></form>
+<form method="post" action="{{ url_for('borrar', eid=ep.id) }}" onsubmit="return confirm('¿Borrar este episodio y sus datos?')"><button class="btn red">Borrar episodio</button></form></details>
 {% endblock %}

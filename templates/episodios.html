@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block body %}
+<h1>Episodios</h1>
+<form class="card" method="get"><div class="row"><input name="q" value="{{ q }}" placeholder="Buscar…" style="flex:2;min-width:140px">
+<select name="serie" style="flex:1"><option value="">Todas las series</option>{% for s in series %}<option {{ 'selected' if s==serie }}>{{ s }}</option>{% endfor %}</select>
+<select name="orden" style="flex:1">{% for v,l in [('reciente','Recientes'),('vistas','Más vistas'),('completo','Más % completo'),('retencion','Más retención 14 s')] %}<option value="{{ v }}" {{ 'selected' if v==orden }}>{{ l }}</option>{% endfor %}</select>
+<button class="btn sec sm">Filtrar</button></div></form>
+{% if eps %}
+<form method="get" action="{{ url_for('comparar') }}">
+{% for e in eps %}<div class="card ep"><input class="chk" type="checkbox" name="ids" value="{{ e.id }}">
+<a class="info" href="{{ url_for('episodio', eid=e.id) }}"><b>{{ e.title }}</b>
+<span class="sub">{{ e.series }} · {{ e.views|unit(0,'vistas') }} · ret.14s {{ e.m.ret14|unit(0,'%') }} · completo {{ e.m.full_watch_pct|unit(1,'%') }}</span></a></div>{% endfor %}
+<div class="row"><button id="cmp" class="btn" disabled>Comparar</button><span class="sub">Marca de 2 a 5.</span></div></form>
+{% else %}<div class="card empty">No hay episodios con ese filtro.</div>{% endif %}{% endblock %}

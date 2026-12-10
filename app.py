@@ -1,5 +1,7 @@
 import hmac
+import json
 import os
+import re
 from zoneinfo import ZoneInfo
 
 from flask import Flask, Response, flash, redirect, render_template, request, url_for
@@ -7,7 +9,10 @@ from jinja2 import Undefined
 from werkzeug.exceptions import HTTPException
 
 import analyzer
+import charts
 import db
+import generator
+import insights
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY") or os.environ.get("ADMIN_PASSWORD") or "sin-clave"
@@ -19,13 +24,14 @@ if os.environ.get("DATABASE_URL"):
     db.init()
 
 
+# ---------- filtros ----------
+def _missing(v):
+    return v is None or isinstance(v, Undefined)
+
+
 @app.template_filter("local")
 def local(dt):
     return dt.astimezone(TZ).strftime("%d/%m %H:%M") if dt else "—"
-
-
-def _missing(v):
-    return v is None or isinstance(v, Undefined)
 
 
 @app.template_filter("num")
@@ -40,6 +46,12 @@ def unit(v, nd=0, suffix=""):
     return "—" if _missing(v) else f"{num(v, nd)} {suffix}".strip()
 
 
+@app.context_processor
+def inject():
+    return {"current": request.endpoint or ""}
+
+
+# ---------- acceso y errores ----------
 @app.before_request
 def auth():
     if request.path == "/health":
@@ -71,22 +83,22 @@ def health():
     return "ok"
 
 
-@app.get("/")
-def index():
-    eps = db.query("""
-        SELECT e.id, e.title, s.name AS series, e.features, e.created_at,
-               sn.views, sn.avg_watch_s, sn.full_watch_pct, sn.taken_at
-        FROM episodes e
-        JOIN series s ON s.id = e.series_id
-        LEFT JOIN LATERAL (
-            SELECT * FROM snapshots WHERE episode_id = e.id ORDER BY taken_at DESC LIMIT 1
-        ) sn ON true
-        ORDER BY e.created_at DESC""")
-    return render_template("index.html", eps=eps)
+# ---------- utilidades ----------
+def _refresh_rules():
+    try:
+        insights.refresh_auto_rules()
+    except Exception:
+        app.logger.exception("No pude recalcular las reglas")
 
 
 def _series_names():
     return [r["name"] for r in db.query("SELECT name FROM series ORDER BY name")]
+
+
+def _series_id(name):
+    return db.query(
+        "INSERT INTO series(name) VALUES (%s) ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id",
+        (name,), one=True)["id"]
 
 
 def _analyze(script, duration_s):
@@ -100,81 +112,6 @@ def _analyze(script, duration_s):
     return analyzer.build_features(lines, duration_s, ai), len(lines)
 
 
-@app.route("/nuevo", methods=["GET", "POST"])
-def nuevo():
-    if request.method == "GET":
-        return render_template("nuevo.html", series=_series_names())
-    f = request.form
-    series, title, script = f.get("series", "").strip(), f.get("title", "").strip(), f.get("script", "").strip()
-    if not (series and title and script):
-        flash("Faltan serie, título o guion.")
-        return render_template("nuevo.html", series=_series_names()), 400
-    try:
-        duration = float(f["duration_s"]) if f.get("duration_s") else None
-    except ValueError:
-        flash("La duración debe ser un número en segundos.")
-        return render_template("nuevo.html", series=_series_names()), 400
-    features, n_lines = _analyze(script, duration)
-    if not n_lines:
-        flash("No encuentro líneas con el formato «L01 Personaje: texto».")
-        return render_template("nuevo.html", series=_series_names()), 400
-    sid = db.query(
-        "INSERT INTO series(name) VALUES (%s) ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id",
-        (series,), one=True)["id"]
-    published = f.get("published_at") or None
-    row = db.query(
-        """INSERT INTO episodes(series_id, title, script, duration_s, published_at, features)
-           VALUES (%s, %s, %s, %s, (%s)::timestamp AT TIME ZONE 'Europe/Andorra', %s) RETURNING id""",
-        (sid, title, script, duration, published, db.json_(features)), one=True)
-    return redirect(url_for("episodio", eid=row["id"]))
-
-
-def _get_episode(eid):
-    ep = db.query(
-        "SELECT e.*, s.name AS series FROM episodes e JOIN series s ON s.id = e.series_id WHERE e.id = %s",
-        (eid,), one=True)
-    if not ep:
-        return None
-    ep["snapshots"] = db.query("SELECT * FROM snapshots WHERE episode_id = %s ORDER BY taken_at", (eid,))
-    return ep
-
-
-@app.get("/e/<int:eid>")
-def episodio(eid):
-    ep = _get_episode(eid)
-    if not ep:
-        return "No existe ese episodio", 404
-    return render_template("episodio.html", ep=ep)
-
-
-@app.post("/e/<int:eid>/analitica")
-def analitica(eid):
-    ep = _get_episode(eid)
-    if not ep:
-        return "No existe ese episodio", 404
-    files = [f for f in request.files.getlist("capturas") if f.filename][:MAX_IMAGES]
-    if not files:
-        flash("Sube al menos una captura.")
-        return redirect(url_for("episodio", eid=eid))
-    try:
-        data = analyzer.extract_analytics([f.read() for f in files])
-    except Exception as exc:
-        flash(f"No pude leer las capturas: {exc}")
-        return redirect(url_for("episodio", eid=eid))
-    k = lambda name: data.get(name)
-    db.query(
-        """INSERT INTO snapshots(episode_id, label, views, likes, comments, shares, saves,
-               avg_watch_s, full_watch_pct, new_followers, fyp_pct, retention, raw)
-           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-        (eid, request.form.get("label") or "otro", k("views"), k("likes"), k("comments"), k("shares"),
-         k("saves"), k("avg_watch_s"), k("full_watch_pct"), k("new_followers"), k("fyp_pct"),
-         db.json_(data["retention"]), db.json_(data)))
-    if k("duration_s") and not ep["duration_s"]:
-        db.query("UPDATE episodes SET duration_s = %s WHERE id = %s", (k("duration_s"), eid))
-        _rebuild(eid)
-    return redirect(url_for("episodio", eid=eid))
-
-
 def _rebuild(eid, reclassify=False):
     ep = db.query("SELECT script, duration_s, features FROM episodes WHERE id = %s", (eid,), one=True)
     if reclassify:
@@ -185,9 +122,367 @@ def _rebuild(eid, reclassify=False):
     db.query("UPDATE episodes SET features = %s WHERE id = %s", (db.json_(features), eid))
 
 
+def _float(v):
+    try:
+        return float(str(v).replace(",", ".")) if str(v).strip() else None
+    except ValueError:
+        return None
+
+
+# ---------- panel ----------
+@app.get("/")
+def panel():
+    data = insights.rows()
+    with_data = [r for r in data if r["views"] is not None]
+    ret14 = [r["m"]["ret14"] for r in with_data if r["m"]["ret14"] is not None]
+    full = [r["m"]["full_watch_pct"] for r in with_data if r["m"]["full_watch_pct"] is not None]
+    best = max((r for r in with_data if r["m"]["full_watch_pct"] is not None),
+               key=lambda r: r["m"]["full_watch_pct"], default=None)
+    kpi = {
+        "episodes": len(data),
+        "with_data": len(with_data),
+        "views": sum(r["views"] for r in with_data),
+        "ret14": sum(ret14) / len(ret14) if ret14 else None,
+        "full": sum(full) / len(full) if full else None,
+        "best": best,
+    }
+    curve = insights.avg_curve(with_data)
+    avg_chart = charts.retention_chart([{"label": "Media", "points": curve}], 60) if curve else None
+    pts = [(r["features"]["timing"]["reveal_t"], r["m"]["ret14"], r["title"]) for r in with_data
+           if r["m"]["ret14"] is not None and ((r["features"] or {}).get("timing") or {}).get("reveal_t") is not None]
+    scatter = charts.scatter(pts, "momento del giro (s)", "retención a los 14 s")
+    bar_items = [(r["title"][:22], r["m"]["full_watch_pct"]) for r in with_data if r["m"]["full_watch_pct"] is not None][:10]
+    rules = db.query("""SELECT text, confidence, evidence_n FROM rules WHERE active
+                        ORDER BY (source = 'manual') DESC, evidence_n DESC LIMIT 3""")
+    return render_template("panel.html", kpi=kpi, avg_chart=avg_chart, scatter=scatter,
+                           bars=charts.bars(bar_items), rules=rules, recent=data[:5], curve=curve)
+
+
+# ---------- episodios ----------
+@app.get("/episodios")
+def episodios():
+    data = insights.rows()
+    q, serie, orden = request.args.get("q", "").strip().lower(), request.args.get("serie", ""), request.args.get("orden", "reciente")
+    if q:
+        data = [r for r in data if q in r["title"].lower() or q in r["script"].lower()]
+    if serie:
+        data = [r for r in data if r["series"] == serie]
+    keys = {"vistas": lambda r: r["views"] or -1, "completo": lambda r: r["m"]["full_watch_pct"] or -1,
+            "retencion": lambda r: r["m"]["ret14"] or -1}
+    if orden in keys:
+        data.sort(key=keys[orden], reverse=True)
+    return render_template("episodios.html", eps=data, series=_series_names(), q=q, serie=serie, orden=orden)
+
+
+@app.route("/nuevo", methods=["GET", "POST"])
+def nuevo():
+    if request.method == "GET":
+        return render_template("nuevo.html", series=_series_names(), form=request.args)
+    f = request.form
+    series, title, script = f.get("series", "").strip(), f.get("title", "").strip(), f.get("script", "").strip()
+    if not (series and title and script):
+        flash("Faltan serie, título o guion.")
+        return render_template("nuevo.html", series=_series_names(), form=f), 400
+    duration = _float(f.get("duration_s"))
+    features, n_lines = _analyze(script, duration)
+    if not n_lines:
+        flash("No encuentro líneas con el formato «L01 Personaje: texto».")
+        return render_template("nuevo.html", series=_series_names(), form=f), 400
+    row = db.query(
+        """INSERT INTO episodes(series_id, title, script, duration_s, published_at, features)
+           VALUES (%s, %s, %s, %s, (%s)::timestamp AT TIME ZONE 'Europe/Andorra', %s) RETURNING id""",
+        (_series_id(series), title, script, duration, f.get("published_at") or None, db.json_(features)), one=True)
+    return redirect(url_for("episodio", eid=row["id"]))
+
+
+def _get_episode(eid):
+    ep = db.query(insights.ROWS_SQL + " WHERE e.id = %s", (eid,), one=True)
+    if not ep:
+        return None
+    ep["m"] = insights.metrics(ep)
+    ep["snapshots"] = db.query("SELECT * FROM snapshots WHERE episode_id = %s ORDER BY taken_at", (eid,))
+    return ep
+
+
+@app.get("/e/<int:eid>")
+def episodio(eid):
+    ep = _get_episode(eid)
+    if not ep:
+        return "No existe ese episodio", 404
+    f = ep["features"] or {}
+    dur = ep["ep_duration"] or f.get("duration_s")
+    lines = [{"label": s["label"] or "otro", "points": s["retention"]} for s in ep["snapshots"] if s["retention"]]
+    others = [r for r in insights.rows() if r["views"] is not None and r["id"] != eid]
+    mean = insights.avg_curve(others) if len(others) >= 2 else []
+    if mean:
+        lines.append({"label": "Media de los demás", "points": mean, "dashed": True, "color": "#8b93a5"})
+    t, ai = f.get("timing") or {}, f.get("ai") or {}
+    markers = [{"t": t[k], "label": lab} for k, lab in (("reveal_t", "giro"), ("dilema_t", "dilema")) if t.get(k) is not None]
+    bands = []
+    ll = ai.get("lesson_lines")
+    if ll and dur:
+        span = analyzer.span_times(analyzer.parse_script(ep["script"]), dur, ll[0], ll[1])
+        if span:
+            bands.append({"a": span[0], "b": span[1], "label": "lección"})
+    chart = charts.retention_chart(lines, dur, markers, bands) if lines else None
+    return render_template("episodio.html", ep=ep, f=f, t=t, ai=ai, chart=chart, legend=charts.legend(lines) if lines else None,
+                           series=_series_names())
+
+
+@app.post("/e/<int:eid>/editar")
+def editar(eid):
+    ep = db.query("SELECT script FROM episodes WHERE id = %s", (eid,), one=True)
+    if not ep:
+        return "No existe ese episodio", 404
+    f = request.form
+    script = f.get("script", "").strip()
+    if not (f.get("title", "").strip() and script and f.get("series", "").strip()):
+        flash("Faltan serie, título o guion.")
+        return redirect(url_for("episodio", eid=eid))
+    db.query("""UPDATE episodes SET series_id = %s, title = %s, script = %s, duration_s = %s,
+                published_at = (%s)::timestamp AT TIME ZONE 'Europe/Andorra' WHERE id = %s""",
+             (_series_id(f["series"].strip()), f["title"].strip(), script, _float(f.get("duration_s")),
+              f.get("published_at") or None, eid))
+    _rebuild(eid, reclassify=script != ep["script"])
+    _refresh_rules()
+    return redirect(url_for("episodio", eid=eid))
+
+
+@app.post("/e/<int:eid>/borrar")
+def borrar(eid):
+    db.query("DELETE FROM episodes WHERE id = %s", (eid,))
+    _refresh_rules()
+    return redirect(url_for("episodios"))
+
+
 @app.post("/e/<int:eid>/reanalizar")
 def reanalizar(eid):
     if not db.query("SELECT 1 FROM episodes WHERE id = %s", (eid,), one=True):
         return "No existe ese episodio", 404
     _rebuild(eid, reclassify=True)
+    _refresh_rules()
     return redirect(url_for("episodio", eid=eid))
+
+
+def _insert_snapshot(eid, label, d):
+    db.query(
+        """INSERT INTO snapshots(episode_id, label, views, likes, comments, shares, saves,
+               avg_watch_s, full_watch_pct, new_followers, fyp_pct, retention, raw)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+        (eid, label or "otro", d.get("views"), d.get("likes"), d.get("comments"), d.get("shares"), d.get("saves"),
+         d.get("avg_watch_s"), d.get("full_watch_pct"), d.get("new_followers"), d.get("fyp_pct"),
+         db.json_(d.get("retention") or []), db.json_(d)))
+    if d.get("duration_s"):
+        ep = db.query("SELECT duration_s FROM episodes WHERE id = %s", (eid,), one=True)
+        if ep and not ep["duration_s"]:
+            db.query("UPDATE episodes SET duration_s = %s WHERE id = %s", (d["duration_s"], eid))
+            _rebuild(eid)
+    _refresh_rules()
+
+
+@app.post("/e/<int:eid>/analitica")
+def analitica(eid):
+    if not db.query("SELECT 1 FROM episodes WHERE id = %s", (eid,), one=True):
+        return "No existe ese episodio", 404
+    files = [f for f in request.files.getlist("capturas") if f.filename][:MAX_IMAGES]
+    if not files:
+        flash("Sube al menos una captura.")
+        return redirect(url_for("episodio", eid=eid))
+    try:
+        data = analyzer.extract_analytics([f.read() for f in files])
+    except Exception as exc:
+        flash(f"No pude leer las capturas: {exc}")
+        return redirect(url_for("episodio", eid=eid))
+    _insert_snapshot(eid, request.form.get("label"), data)
+    return redirect(url_for("episodio", eid=eid))
+
+
+RET_RE = re.compile(r"(\d+(?::\d{1,2})?)\s*[=\s]\s*(\d+(?:[.,]\d+)?)\s*%?")
+
+
+@app.post("/e/<int:eid>/manual")
+def manual(eid):
+    if not db.query("SELECT 1 FROM episodes WHERE id = %s", (eid,), one=True):
+        return "No existe ese episodio", 404
+    f = request.form
+    ret = []
+    for t, pct in RET_RE.findall(f.get("retention", "")):
+        sec, val = analyzer.to_seconds(t), analyzer.to_num(pct)
+        if sec is not None and val is not None:
+            ret.append({"t": int(round(sec)), "pct": val})
+    d = {k: analyzer.to_int(f.get(k)) for k in ("views", "likes", "comments", "shares", "saves", "new_followers")}
+    d.update({k: analyzer.to_num(f.get(k)) for k in ("full_watch_pct", "fyp_pct")})
+    d.update({k: analyzer.to_seconds(f.get(k)) for k in ("avg_watch_s", "duration_s")})
+    d["retention"] = sorted({p["t"]: p for p in ret}.values(), key=lambda p: p["t"])
+    if not any(v for k, v in d.items() if k != "retention") and not d["retention"]:
+        flash("Rellena al menos un dato.")
+        return redirect(url_for("episodio", eid=eid))
+    _insert_snapshot(eid, f.get("label"), d)
+    return redirect(url_for("episodio", eid=eid))
+
+
+@app.post("/s/<int:sid>/borrar")
+def borrar_snapshot(sid):
+    row = db.query("DELETE FROM snapshots WHERE id = %s RETURNING episode_id", (sid,), one=True)
+    _refresh_rules()
+    return redirect(url_for("episodio", eid=row["episode_id"]) if row else url_for("episodios"))
+
+
+# ---------- comparar ----------
+@app.get("/comparar")
+def comparar():
+    ids = [int(x) for x in request.args.getlist("ids") if x.isdigit()][:5]
+    chosen = [r for r in insights.rows() if r["id"] in ids]
+    if len(chosen) < 2:
+        flash("Elige al menos 2 episodios para comparar.")
+        return redirect(url_for("episodios"))
+    lines = [{"label": r["title"][:28], "points": r["retention"]} for r in chosen if r["retention"]]
+    chart = charts.retention_chart(lines, 60) if lines else None
+    return render_template("comparar.html", eps=chosen, chart=chart, legend=charts.legend(lines) if lines else None)
+
+
+# ---------- playbook ----------
+@app.get("/playbook")
+def playbook():
+    rules = db.query("SELECT * FROM rules ORDER BY active DESC, (source = 'manual') DESC, (source = 'claude') DESC, evidence_n DESC")
+    n = db.query("SELECT count(DISTINCT episode_id) AS n FROM snapshots", one=True)["n"]
+    return render_template("playbook.html", rules=rules, n=n)
+
+
+@app.post("/playbook/recalcular")
+def playbook_recalcular():
+    flash(f"Recalculado: {insights.refresh_auto_rules()} patrones detectados.")
+    return redirect(url_for("playbook"))
+
+
+@app.post("/playbook/claude")
+def playbook_claude():
+    try:
+        flash(f"Claude redactó {generator.write_rules()} reglas.")
+    except Exception as exc:
+        flash(f"No pude redactar las reglas: {exc}")
+    return redirect(url_for("playbook"))
+
+
+@app.post("/playbook/regla")
+def playbook_regla():
+    text = request.form.get("text", "").strip()
+    if text:
+        db.query("INSERT INTO rules(text, source, evidence_n, confidence) VALUES (%s, 'manual', 0, 'mía')", (text,))
+    return redirect(url_for("playbook"))
+
+
+@app.post("/playbook/<int:rid>/toggle")
+def playbook_toggle(rid):
+    db.query("UPDATE rules SET active = NOT active WHERE id = %s", (rid,))
+    return redirect(url_for("playbook"))
+
+
+@app.post("/playbook/<int:rid>/borrar")
+def playbook_borrar(rid):
+    db.query("DELETE FROM rules WHERE id = %s", (rid,))
+    return redirect(url_for("playbook"))
+
+
+# ---------- generar ----------
+@app.route("/generar", methods=["GET", "POST"])
+def generar():
+    st = db.get_settings()
+    series = db.query("SELECT id, name FROM series ORDER BY name")
+    if request.method == "POST":
+        sid = request.form.get("series_id", type=int)
+        idea = request.form.get("idea", "")
+        n = min(max(request.form.get("n", type=int) or int(st["variants"]), 1), 5)
+        if not sid:
+            flash("Elige una serie (créala en Series si no existe).")
+            return redirect(url_for("generar"))
+        try:
+            variants = generator.generate(sid, idea, n, st)
+        except Exception as exc:
+            flash(f"No pude generar los guiones: {exc}")
+            return redirect(url_for("generar"))
+        gid = db.query("INSERT INTO generations(series_id, idea, variants) VALUES (%s, %s, %s) RETURNING id",
+                       (sid, idea, db.json_(variants)), one=True)["id"]
+        return redirect(url_for("generacion", gid=gid))
+    history = db.query("""SELECT g.id, g.idea, g.created_at, s.name AS series,
+                                 jsonb_array_length(g.variants) AS n FROM generations g
+                          LEFT JOIN series s ON s.id = g.series_id ORDER BY g.created_at DESC LIMIT 10""")
+    return render_template("generar.html", series=series, st=st, history=history)
+
+
+@app.get("/generar/<int:gid>")
+def generacion(gid):
+    g = db.query("""SELECT g.*, s.name AS series FROM generations g LEFT JOIN series s ON s.id = g.series_id
+                    WHERE g.id = %s""", (gid,), one=True)
+    if not g:
+        return "No existe esa generación", 404
+    for v in g["variants"]:
+        v["text"] = generator.assemble(v)
+    return render_template("generacion.html", g=g)
+
+
+@app.post("/generar/<int:gid>/<int:idx>/guardar")
+def generacion_guardar(gid, idx):
+    g = db.query("SELECT series_id, variants FROM generations WHERE id = %s", (gid,), one=True)
+    if not g or idx >= len(g["variants"]) or not g["series_id"]:
+        return "No existe esa variante", 404
+    v = g["variants"][idx]
+    row = db.query("INSERT INTO episodes(series_id, title, script, features) VALUES (%s, %s, %s, %s) RETURNING id",
+                   (g["series_id"], v["title"], v["script"], db.json_(v.get("features") or {})), one=True)
+    return redirect(url_for("episodio", eid=row["id"]))
+
+
+# ---------- series ----------
+@app.get("/series")
+def series_page():
+    rows_ = db.query("""SELECT s.id, s.name, s.bible, count(e.id) AS n FROM series s
+                        LEFT JOIN episodes e ON e.series_id = s.id GROUP BY s.id ORDER BY s.name""")
+    return render_template("series.html", series=rows_)
+
+
+@app.post("/series/nueva")
+def series_nueva():
+    name = request.form.get("name", "").strip()
+    if name:
+        _series_id(name)
+    return redirect(url_for("series_page"))
+
+
+@app.post("/series/<int:sid>")
+def series_guardar(sid):
+    db.query("UPDATE series SET bible = %s WHERE id = %s", (request.form.get("bible", ""), sid))
+    flash("Biblia guardada.")
+    return redirect(url_for("series_page"))
+
+
+# ---------- ajustes ----------
+@app.route("/ajustes", methods=["GET", "POST"])
+def ajustes():
+    if request.method == "POST":
+        f, d = request.form, db.DEFAULTS
+        vals = {k: (_float(f.get(k)) if _float(f.get(k)) is not None else d[k])
+                for k in ("duration_min", "duration_max", "reveal_max_s", "lesson_max_s", "variants")}
+        vals["checklist"] = f.get("checklist", "").strip() or d["checklist"]
+        db.save_settings(vals)
+        flash("Ajustes guardados.")
+        return redirect(url_for("ajustes"))
+    estado = {"api_key": bool(os.environ.get("ANTHROPIC_API_KEY")), "extract_model": analyzer.MODEL,
+              "gen_model": generator.GEN_MODEL}
+    return render_template("ajustes.html", st=db.get_settings(), estado=estado)
+
+
+@app.post("/ajustes/probar")
+def ajustes_probar():
+    try:
+        flash(f"Claude responde: «{analyzer.ping()}» con el modelo {analyzer.MODEL}.")
+    except Exception as exc:
+        flash(f"Claude no responde: {type(exc).__name__}: {exc}")
+    return redirect(url_for("ajustes"))
+
+
+@app.get("/exportar.json")
+def exportar():
+    dump = {t: db.query(f"SELECT * FROM {t} ORDER BY id") for t in ("series", "episodes", "snapshots", "rules", "generations")}
+    dump["settings"] = db.get_settings()
+    return Response(json.dumps(dump, ensure_ascii=False, default=str, indent=1), mimetype="application/json",
+                    headers={"Content-Disposition": "attachment; filename=guion-scanner.json"})

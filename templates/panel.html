@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% block body %}
+<h1>Panel</h1>
+{% if not kpi.episodes %}
+<div class="card empty">Aún no hay episodios.<br><br><a class="btn" href="{{ url_for('nuevo') }}">Añadir el primero</a></div>
+{% else %}
+<div class="grid g4" style="margin-bottom:14px">
+<div class="kpi"><b>{{ kpi.episodes }}</b><span>episodios ({{ kpi.with_data }} con analíticas)</span></div>
+<div class="kpi"><b>{{ kpi.views|num }}</b><span>vistas totales</span></div>
+<div class="kpi"><b>{{ kpi.ret14|unit(0,'%') }}</b><span>retención media a 14 s</span></div>
+<div class="kpi"><b>{{ kpi.full|unit(1,'%') }}</b><span>lo ven completo (media)</span></div></div>
+{% if kpi.best %}<a class="card" style="display:block" href="{{ url_for('episodio', eid=kpi.best.id) }}"><span class="sub">🏆 Mejor episodio (% completo)</span><h2 style="margin:4px 0 0">{{ kpi.best.title }} · {{ kpi.best.m.full_watch_pct|num(1) }}%</h2></a>{% endif %}
+{% if avg_chart %}<div class="card"><h2>Retención media</h2>{{ avg_chart }}<div class="sub">Media de {{ kpi.with_data }} episodios con curva.</div></div>{% endif %}
+{% if scatter %}<div class="card"><h2>¿Importa cuándo llega el giro?</h2>{{ scatter }}<div class="sub">Cada punto es un episodio: momento estimado del giro vs retención a los 14 s.</div></div>{% endif %}
+{% if bars %}<div class="card"><h2>% que lo ve completo</h2>{{ bars }}</div>{% endif %}
+{% if rules %}<div class="card"><h2>Lo que va aprendiendo</h2>
+{% for r in rules %}<div class="rule"><div>{{ r.text }}</div><span class="pill {{ r.confidence }}">{{ r.confidence }}</span></div>{% endfor %}
+<a class="sub" href="{{ url_for('playbook') }}">Ver playbook →</a></div>{% endif %}
+<div class="card"><h2>Últimos episodios</h2>
+{% for e in recent %}<a class="rule" href="{{ url_for('episodio', eid=e.id) }}"><div><b>{{ e.title }}</b><div class="sub">{{ e.series }} · {{ e.views|unit(0,'vistas') }}</div></div></a>{% endfor %}</div>
+{% endif %}{% endblock %}

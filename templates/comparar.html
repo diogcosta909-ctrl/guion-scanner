@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block body %}
+<p class="sub"><a href="{{ url_for('episodios') }}">← Episodios</a></p><h1>Comparar</h1>
+{% if chart %}<div class="card">{{ chart }}{{ legend }}</div>{% endif %}
+<div class="card" style="overflow-x:auto"><table><tr><th></th>{% for e in eps %}<th>{{ e.title[:18] }}</th>{% endfor %}</tr>
+{% for l,k,nd,s in [('Vistas','views',0,''),('Ret. 14 s','ret14',0,'%'),('Ret. 27 s','ret27',0,'%'),('Completo','full_watch_pct',1,'%'),('Likes /100','like_rate',1,''),('Comentarios /100','comment_rate',2,''),('Guardados /100','save_rate',2,''),('Compartidos /100','share_rate',2,'')] %}
+<tr><th>{{ l }}</th>{% for e in eps %}<td>{{ e.m[k]|unit(nd,s) }}</td>{% endfor %}</tr>{% endfor %}
+<tr><th>Duración</th>{% for e in eps %}<td>{{ (e.features or {}).get('duration_s')|unit(0,'s') }}</td>{% endfor %}</tr>
+<tr><th>Giro</th>{% for e in eps %}<td>{{ ((e.features or {}).get('timing') or {}).get('reveal_t')|unit(0,'s') }}</td>{% endfor %}</tr>
+<tr><th>Gancho</th>{% for e in eps %}<td>{{ ((e.features or {}).get('ai') or {}).get('hook_type') or '—' }}</td>{% endfor %}</tr>
+<tr><th>Dilema</th>{% for e in eps %}<td>{{ ((e.features or {}).get('ai') or {}).get('dilema_type') or '—' }}</td>{% endfor %}</tr></table></div>{% endblock %}

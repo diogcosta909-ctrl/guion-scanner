@@ -177,7 +177,7 @@ def _norm_comp(raw):
             "curva": _txt(raw.get("curva")), "publico": _txt(raw.get("publico")), "contexto": _txt(raw.get("contexto"))}
 
 
-FASES_2_3 = os.environ.get("STUDY_FASES_2_3", "") == "1"   # ②, ③ y SCAN desactivados hasta que se pongan STUDY_FASES_2_3="1"
+FASES_2_3 = os.environ.get("STUDY_FASES_2_3", "1") != "0"   # ②, ③ y SCAN activos; se apagan con STUDY_FASES_2_3="0"
 MIN_COMPARE = 8   # vídeos completos necesarios para comparar (②), cerrar cada vídeo (③) y hacer el scan
 STAGES = ("solo", "comparacion", "final")
 

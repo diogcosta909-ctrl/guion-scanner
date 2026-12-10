@@ -1,4 +1,7 @@
+import json
 import os
+import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import analyzer
@@ -12,7 +15,7 @@ GEN_SYSTEM = """Eres guionista de series de vídeos cortos verticales para TikTo
 Escribes en español, con voz natural, sin relleno: cada línea avanza la lección o la tensión.
 Formato del guion: una línea por frase, «L01 Personaje: texto», siguiendo la numeración L01, L02…
 Responde SOLO con un JSON válido:
-{"variants":[{"title":"Día X · «título»","script":"L01 Narradora: …\\nL02 Mateo: …","closing":["etiqueta 1 del dilema","etiqueta 2 del dilema"],"why":"una frase con el ángulo de esta variante"}]}
+{"variants":[{"title":"Día X · «título»","script":"L01 Narradora: …\\nL02 Mateo: …","closing":["etiqueta 1 del dilema","etiqueta 2 del dilema"],"conflicto":"el conflicto central de esta variante en una frase","why":"una frase con el ángulo de esta variante"}]}
 El campo script solo lleva las líneas L; el dilema final va en closing (dos etiquetas cortas)."""
 
 
@@ -73,7 +76,8 @@ def build_prompt(series_id, idea, n, st, dia=None):
             parts.append("ÚLTIMOS EPISODIOS PUBLICADOS (para dar continuidad; el final del último es tu punto de partida):\n" +
                          "\n\n".join(f"{r['title']}\n{r['script']}" for r in recent))
     parts.append(f"IDEA PARA ESTE EPISODIO: {idea.strip() or 'propón tú una idea nueva y original'}")
-    parts.append(f"Escribe {n} variantes MUY distintas entre sí (otro ángulo del giro y otro dilema).")
+    parts.append(f"Escribe {n} variantes con un CONFLICTO CENTRAL DISTINTO cada una: otra situación, otro giro y otro dilema, no la misma historia contada de otra manera. "
+                 "Rellena el campo «conflicto» de cada variante y comprueba que no haya dos iguales.")
     return "\n\n".join(parts)
 
 
@@ -107,20 +111,91 @@ def score_variant(script, st):
     return {"features": feats, "checks": checks, "score": score, "note": note}
 
 
+REPAIR_ROUNDS = int(os.environ.get("GEN_REPAIR_ROUNDS", "3"))
+BUDGET_S = int(os.environ.get("GEN_BUDGET_S", "170"))
+
+REVIEW_SYSTEM = """Eres el editor de guiones de una serie de vídeos cortos virales de TikTok. Recibes un guion, los puntos del checklist que NO cumple (con su valor actual y el objetivo) y los conflictos de las otras variantes. Reescribe el guion para que cumpla TODO el checklist y quede sólido, cambiando lo mínimo: mismos personajes, voz y conflicto central.
+Reglas de edición: 1) giro emocional antes del segundo indicado: quita o junta las líneas previas, nada de preámbulo; 2) lección corta, sin repetir la misma idea en varias líneas; 3) cero relleno: cada línea avanza la lección o la tensión; 4) el dilema final no debe estar resuelto por la lección: las dos etiquetas son opciones defendibles, sin respuesta correcta; 5) gancho en la primera línea que duela o abra un misterio que el final resuelve; 6) el conflicto central debe ser distinto al de las otras variantes. Mantén el formato «L01 Personaje: texto» con numeración continua.
+Responde SOLO con un JSON: {"title":"...","script":"L01 ...","closing":["etiqueta 1","etiqueta 2"],"cambios":["qué cambiaste y por qué, breve"],"problemas_restantes":["lo que aún no puedes resolver sin cambiar la historia, o []"]}"""
+
+
+def _words(script):
+    return {w for w in re.findall(r"\w+", script.lower()) if len(w) > 3}
+
+
+def _similar(a, b):
+    wa, wb = _words(a), _words(b)
+    return len(wa & wb) / max(1, len(wa | wb))
+
+
+def _failing(sc):
+    return [f"{c['label']} (ahora: {c['value'] or 'no cumple'})" for c in sc["checks"] if not c["ok"]]
+
+
+def _review(v, sc, others, st, repeated):
+    f, ai = sc["features"], (sc["features"].get("ai") or {})
+    t = f.get("timing") or {}
+    payload = {"titulo": v["title"], "guion": v["script"], "cierre": v.get("closing"),
+               "checklist_que_falla": _failing(sc) or "ninguno (haz solo la revisión de relleno, dilema y gancho)",
+               "objetivo": {"duracion_s": [st["duration_min"], st["duration_max"]], "giro_antes_del_s": st["reveal_max_s"], "leccion_max_s": st["lesson_max_s"]},
+               "situacion_actual": {"duracion_s": f.get("duration_s"), "giro_en_s": t.get("reveal_t"), "linea_del_giro": ai.get("reveal_line"),
+                                    "leccion_s": t.get("lesson_s"), "lineas_leccion": ai.get("lesson_lines"), "linea_dilema": ai.get("dilema_line")},
+               "conflictos_de_otras_variantes": others,
+               "OBLIGATORIO": "esta variante repite la historia de otra: cambia su conflicto central" if repeated else None}
+    return analyzer._ask(REVIEW_SYSTEM, json.dumps(payload, ensure_ascii=False, default=str), max_tokens=4000, model=GEN_MODEL)
+
+
+def _refine(v, others, st, deadline, repeated=False):
+    """Pasada de editor + reescrituras hasta cumplir el checklist (o agotar rondas/tiempo). Nunca empeora la nota."""
+    cur = {**v, **score_variant(v["script"], st)}
+    notes, rounds, open_issues = [], 0, []
+    for rnd in range(max(1, REPAIR_ROUNDS)):
+        if rnd > 0 and not _failing(cur):
+            break
+        if time.time() > deadline:
+            open_issues.append("se acabó el tiempo antes de terminar de revisar")
+            break
+        try:
+            res = _review(cur, cur, others, st, repeated and rnd == 0)
+        except Exception as exc:
+            open_issues.append(f"no se pudo revisar: {str(exc)[:80]}")
+            break
+        rounds += 1
+        script = str(res.get("script") or "").strip()
+        if not analyzer.parse_script(script):
+            continue
+        cand = {**cur, "script": script, "title": str(res.get("title") or cur["title"]),
+                "closing": [str(c) for c in (res.get("closing") or cur.get("closing") or [])][:2], **score_variant(script, st)}
+        notes += [str(x) for x in res.get("cambios") or []][:4]
+        open_issues = [str(x) for x in res.get("problemas_restantes") or [] if str(x).strip()]
+        if cand["score"] >= cur["score"]:
+            cur = cand
+        else:
+            notes.append("una reescritura empeoraba el checklist y se descartó")
+    left = _failing(cur)
+    cur.update(revisiones=rounds, cambios=notes[:8], pendiente=(left + open_issues)[:5])
+    return cur
+
+
 def generate(series_id, idea, n, st, dia=None):
+    started = time.time()
     raw = analyzer._ask(GEN_SYSTEM, build_prompt(series_id, idea, n, st, dia), max_tokens=7000, model=GEN_MODEL)
     variants = [v for v in raw.get("variants") or [] if isinstance(v, dict) and str(v.get("script", "")).strip()]
     if not variants:
         raise ValueError("Claude no devolvió ninguna variante")
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        scored = list(pool.map(lambda v: score_variant(v["script"], st), variants))
+    for v in variants:
+        v["script"] = str(v["script"]).strip()
+        v["closing"] = [str(c) for c in (v.get("closing") or [])][:2]
+    repeated = [any(_similar(v["script"], variants[j]["script"]) > 0.5 for j in range(i)) for i, v in enumerate(variants)]
+    conflicts = [str(v.get("conflicto") or v.get("why") or "")[:160] for v in variants]
+    deadline = started + BUDGET_S
+    with ThreadPoolExecutor(max_workers=max(1, len(variants))) as pool:
+        refined = list(pool.map(lambda a: _refine(a[1], [c for k, c in enumerate(conflicts) if k != a[0]], st, deadline, repeated[a[0]]), enumerate(variants)))
     models = {t: predictor.train(t) for t in predictor.TARGETS}
     out = []
-    for v, sc in zip(variants, scored):
-        sc["pred"] = {t: predictor.predict(m, sc["features"]) for t, m in models.items()}
-        closing = [str(c) for c in (v.get("closing") or [])][:2]
-        out.append({"title": str(v.get("title") or "Sin título"), "script": str(v["script"]).strip(),
-                    "closing": closing, "why": str(v.get("why") or ""), **sc})
+    for v in refined:
+        v["pred"] = {t: predictor.predict(m, v["features"]) for t, m in models.items()}
+        out.append({**v, "title": str(v.get("title") or "Sin título"), "why": str(v.get("why") or ""), "conflicto": str(v.get("conflicto") or "")})
     out.sort(key=lambda v: -v["score"])
     return out
 

@@ -1,8 +1,10 @@
 {% extends "base.html" %}{% block body %}
 <p class="sub"><a href="{{ url_for('generar') }}">← Generar</a> · {{ g.series }}</p><h1>Variantes</h1>
-{% for v in g.variants %}<div class="card"><div class="row" style="justify-content:space-between"><div><b>{{ v.title }}</b><div class="sub">{{ v.why }}</div></div><div class="score {{ 'ok' if v.score>=80 else 'no' if v.score<50 }}">{{ v.score }}</div></div>
+{% for v in g.variants %}<div class="card"><div class="row" style="justify-content:space-between"><div><b>{{ v.title }}</b><div class="sub">{{ v.why }}</div>{% if v.conflicto %}<div class="sub">⚔️ Conflicto: {{ v.conflicto }}</div>{% endif %}{% if v.revisiones %}<div class="sub">✍️ Revisado por la IA {{ v.revisiones }} {{ 'vez' if v.revisiones==1 else 'veces' }}</div>{% endif %}</div><div class="score {{ 'ok' if v.score>=80 else 'no' if v.score<50 }}">{{ v.score }}</div></div>
 <table style="margin:8px 0">{% for c in v.checks %}<tr><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else '✗' }}</td><td>{{ c.label }}</td><td class="sub">{{ c.value }}</td></tr>{% endfor %}</table>
 {% if v.pred and v.pred.ret14 %}<p class="sub">Predicción retención 14 s: <b>{{ v.pred.ret14.value|num }}%</b> (± {{ v.pred.ret14.err|num }}, {{ v.pred.ret14.n }} episodios)</p>{% else %}<p class="sub">Predictor aún sin datos suficientes: la nota es solo el checklist.</p>{% endif %}
+{% if v.pendiente %}<ul class="pts bad">{% for p in v.pendiente %}<li>{{ p }}</li>{% endfor %}</ul>{% endif %}
+{% if v.cambios %}<details style="margin:6px 0"><summary class="sub">Qué ha corregido la IA</summary><ul class="pts note">{% for c in v.cambios %}<li>{{ c }}</li>{% endfor %}</ul></details>{% endif %}
 {% if v.note %}<div class="sub">{{ v.note }}</div>{% endif %}
 <pre id="v{{ loop.index }}">{{ v.text }}</pre>
 <div class="row" style="margin-top:10px"><button class="btn sm" data-copy="v{{ loop.index }}">Copiar</button>

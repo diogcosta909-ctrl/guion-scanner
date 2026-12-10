@@ -37,6 +37,9 @@ ALTER TABLE episodes ADD COLUMN IF NOT EXISTS cover BYTEA;
 ALTER TABLE episodes ADD COLUMN IF NOT EXISTS cover_type TEXT;
 ALTER TABLE episodes ADD COLUMN IF NOT EXISTS tiktok_id TEXT;
 ALTER TABLE snapshots ADD COLUMN IF NOT EXISTS revenue REAL;
+ALTER TABLE episodes ADD COLUMN IF NOT EXISTS study JSONB;
+ALTER TABLE episodes ADD COLUMN IF NOT EXISTS study_sig TEXT;
+ALTER TABLE episodes ADD COLUMN IF NOT EXISTS study_at TIMESTAMPTZ;
 ALTER TABLE snapshots ADD COLUMN IF NOT EXISTS sources JSONB;
 UPDATE episodes e SET tiktok_id = (SELECT raw->>'video_id' FROM snapshots s WHERE s.episode_id = e.id AND s.label = 'metricool'
                                    AND raw->>'video_id' IS NOT NULL ORDER BY taken_at DESC LIMIT 1) WHERE e.tiktok_id IS NULL;

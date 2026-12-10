@@ -26,6 +26,18 @@
 {% elif not ep.script %}<p class="sub">⚠ Sin guion: ábrelo en «Editar o borrar» y pégalo para analizar su estructura.</p>{% else %}<p class="sub">Sin clasificar por Claude todavía: giro y lección salen al analizar el guion.</p>{% endif %}
 <form method="post" action="{{ url_for('reanalizar', eid=ep.id) }}" style="margin-top:10px" data-busy="Analizando…"><button class="btn sec sm">Reanalizar con Claude</button></form></div>
 
+{% set st = ep.study %}
+<div class="card"><h2>🧠 Estudio de la IA</h2>
+{% if st %}<p><span class="pill {{ {'funcionó':'firme','normal':'probable'}.get(st.veredicto,'débil') }}">{{ st.veredicto }}</span> <span class="sub">confianza {{ st.confianza }}</span></p>
+<p>{{ st.resumen }}</p>
+{% if st.funciono %}<b>✅ Ayudó</b><ul>{% for i in st.funciono %}<li>{{ i }}</li>{% endfor %}</ul>{% endif %}
+{% if st.fallo %}<b>⚠️ Frenó</b><ul>{% for i in st.fallo %}<li>{{ i }}</li>{% endfor %}</ul>{% endif %}
+{% if st.estructura %}<table>{% for k,l in [('gancho','Gancho'),('giro','Giro'),('leccion','Lección'),('dilema','Dilema')] %}{% if st.estructura.get(k) %}<tr><th>{{ l }}</th><td>{{ st.estructura[k] }}</td></tr>{% endif %}{% endfor %}</table>{% endif %}
+{% if st.aprendizaje %}<b>📌 Para el próximo guion</b><ul>{% for i in st.aprendizaje %}<li>{{ i }}</li>{% endfor %}</ul>{% endif %}
+{% if st.datos_que_faltan %}<p class="sub">Para estudiarlo mejor faltan: {{ st.datos_que_faltan|join(', ') }}.</p>{% endif %}
+{% else %}<p class="sub">Aún no estudiado. La IA lee el guion y las métricas, los compara con el resto de la cuenta y apunta qué ayudó y qué frenó.</p>{% endif %}
+<form method="post" action="{{ url_for('estudiar', eid=ep.id) }}" data-busy="Estudiando…"><button class="btn {{ 'sec' if st else '' }} sm">{{ 'Volver a estudiar' if st else '🧠 Estudiar este vídeo' }}</button></form></div>
+
 {% if pred and pred.score is not none %}<div class="card"><h2>Predicho antes de publicar</h2><p>Nota checklist <b>{{ pred.score }}</b>{% if pred.model and pred.model.ret14 %} · retención 14 s prevista <b>{{ pred.model.ret14.value|num }}%</b> (real: {{ ep.m.ret14|unit(0,'%') }}){% endif %}</p></div>{% endif %}
 <div class="card"><h2>Analíticas</h2>
 {% for s in ep.snapshots %}<div class="rule"><div><b>{{ s.label }}</b> <span class="sub">{{ s.taken_at|local }} · {{ s.views|unit(0,'vistas') }} · completo {{ s.full_watch_pct|unit(1,'%') }}</span>

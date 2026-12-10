@@ -16,3 +16,8 @@ const secs=[...document.querySelectorAll('.sec')];
 const show=()=>{let id=(location.hash||'#resumen').slice(1);if(!secs.some(s=>s.id==id))id='resumen';
 secs.forEach(s=>s.classList.toggle('on',s.id==id));ch.forEach(c=>c.classList.toggle('on',c.getAttribute('href')=='#'+id))};
 window.addEventListener('hashchange',()=>{show();window.scrollTo(0,0)});show()})();
+
+(function(){const sp=document.querySelector('[data-study="1"]');if(!sp)return;
+const tick=async()=>{try{const s=await (await fetch('/estudio/estado')).json();
+const el=sp.querySelector('.st');if(el)el.textContent=s.running?`Estudiando… ${s.done}/${s.total}`+(s.phase=='resumiendo'?' · resumiendo':''):'';
+if(s.running)setTimeout(tick,3000);else location.reload()}catch(_){setTimeout(tick,5000)}};tick()})();

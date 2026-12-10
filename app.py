@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from flask import Flask, Response, flash, redirect, render_template, request, url_for
+from flask import Flask, Response, flash, jsonify, redirect, render_template, request, url_for
 from jinja2 import Undefined
 from werkzeug.exceptions import HTTPException
 
@@ -18,6 +18,7 @@ import db
 import generator
 import insights
 import predictor
+import study
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY") or os.environ.get("ADMIN_PASSWORD") or "sin-clave"
@@ -185,6 +186,7 @@ def panel():
     full_items = [(r["title"][:22], r["m"]["full_watch_pct"]) for r in with_data if r["m"]["full_watch_pct"] is not None][:10]
     rules = db.query("""SELECT text, confidence, evidence_n FROM rules WHERE active
                         ORDER BY (source = 'manual') DESC, evidence_n DESC LIMIT 4""")
+    summary = db.get_settings().get("study_summary") or {}
     fyp_bars = charts.bars([(r["title"][:20], r["fyp_pct"]) for r in sorted((r for r in with_data if r["fyp_pct"] is not None), key=lambda r: -r["fyp_pct"])[:8]], "%", 0)
     src_rows = [r["sources"] for r in with_data if r["sources"]]
     src_bars = charts.bars(sorted(((("⭐ " if k == "for_you" else "") + lab, sum(s.get(k) or 0 for s in src_rows) / len(src_rows))
@@ -195,7 +197,7 @@ def panel():
     by_hour = charts.bars([(f"{g.split(' ')[0]} ({n})", m) for g, m, n in insights.group_median(with_data, "franja")], "", 0)
     by_dur = charts.bars([(f"{g} ({n})", m) for g, m, n in sorted(insights.group_median(with_data, "dur_tramo"), key=lambda t: ["hasta 45 s", "45-70 s", "70-100 s", "más de 100 s"].index(t[0]))], "", 0)
     return render_template(
-        "panel.html", kpi=kpi, gallery=gallery, orden=orden, evol=evol, cov=insights.coverage(data),
+        "panel.html", summary=summary, kpi=kpi, gallery=gallery, orden=orden, evol=evol, cov=insights.coverage(data),
         by_series=by_series, by_hour=by_hour, by_dur=by_dur, fyp_bars=fyp_bars, src_bars=src_bars, rev_bars=rev_bars, n_src=len(src_rows),
         likes_bars=top_rate("like_rate", 1), comment_bars=top_rate("comment_rate", 2), share_bars=top_rate("share_rate", 2),
         avg_chart=charts.retention_chart([{"label": "Media", "points": curve}], 60) if curve else None,
@@ -441,8 +443,8 @@ def pendientes():
     shown = {"hechos": [r for r in data if not r["miss"]], "falta": [r for r in data if r["miss"]]}.get(
         f, [r for r in data if f in r["miss"]])
     shown.sort(key=lambda r: -(r["views"] or 0))
-    por_analizar = db.query("SELECT count(*) AS n FROM episodes WHERE script <> '' AND (features -> 'ai') IS NULL", one=True)["n"]
-    return render_template("pendientes.html", items=shown, cov=insights.coverage(data), f=f, filters=PEND_FILTERS, por_analizar=por_analizar)
+    return render_template("pendientes.html", items=shown, cov=insights.coverage(data), f=f, filters=PEND_FILTERS,
+                           por_analizar=len(study.pending()), running=study.is_running(), job=study.status())
 
 
 # ---------- subida en lote ----------
@@ -582,7 +584,9 @@ def playbook():
     ranked = sorted(with_data, key=lambda r: -r["views"])
     cov = insights.coverage(data)
     cov["views"] = len(with_data)
-    return render_template("playbook.html", rules=rules, cov=cov, top=ranked[:5],
+    n_studied = sum(1 for r in data if r.get("study"))
+    return render_template("playbook.html", rules=rules, cov=cov, top=ranked[:5], summary=db.get_settings().get("study_summary") or {},
+                           job=study.status(), running=study.is_running(), n_studied=n_studied, n_pending=len(study.pending()),
                            bottom=ranked[-5:][::-1] if len(ranked) > 10 else [])
 
 
@@ -595,10 +599,49 @@ def playbook_recalcular():
 @app.post("/playbook/claude")
 def playbook_claude():
     try:
-        flash(f"Claude redactó {generator.write_rules()} reglas.")
+        if sum(1 for r in insights.rows() if r.get("study")) >= 3:
+            flash(f"Resumen actualizado y {study.summarize()[1]} reglas redactadas.")
+        else:
+            flash(f"Claude redactó {generator.write_rules()} reglas.")
     except Exception as exc:
         flash(f"No pude redactar las reglas: {exc}")
     return redirect(url_for("playbook"))
+
+
+@app.post("/estudio/lanzar")
+def estudio_lanzar():
+    if study.start():
+        flash("Estudio en marcha: la IA analiza vídeo a vídeo. Puedes cerrar la página, sigue sola.")
+    else:
+        flash("Ya hay un estudio en marcha.")
+    return redirect(url_for("pendientes") if request.form.get("next") == "pendientes" else url_for("playbook"))
+
+
+@app.get("/estudio/estado")
+def estudio_estado():
+    st = study.status()
+    return jsonify({"running": study.is_running(), "total": st.get("total", 0), "done": st.get("done", 0),
+                    "errors": st.get("errors", 0), "error": st.get("error"), "phase": st.get("phase")})
+
+
+@app.post("/estudio/resumen")
+def estudio_resumen():
+    try:
+        flash(f"Resumen actualizado y {study.summarize()[1]} reglas redactadas.")
+    except Exception as exc:
+        flash(f"No pude resumir: {exc}")
+    return redirect(url_for("playbook"))
+
+
+@app.post("/e/<int:eid>/estudiar")
+def estudiar(eid):
+    if not db.query("SELECT 1 FROM episodes WHERE id = %s", (eid,), one=True):
+        return "No existe ese episodio", 404
+    try:
+        study.study_episode(eid)
+    except Exception as exc:
+        flash(f"No pude estudiar el vídeo: {exc}")
+    return redirect(url_for("episodio", eid=eid))
 
 
 @app.post("/playbook/regla")

@@ -39,6 +39,11 @@ def build_prompt(series_id, idea, n, st):
     if rules:
         parts.append("REGLAS APRENDIDAS (con su confianza; las débiles son solo hipótesis):\n" +
                      "\n".join(f"- {r['text']} [{r['confidence']}, {r['evidence_n']} vídeos]" for r in rules))
+    summ = db.get_settings().get("study_summary") or {}
+    if summ.get("funciona") or summ.get("no_funciona"):
+        parts.append("ESTUDIO DE LA IA SOBRE LA CUENTA (lo aprendido vídeo a vídeo):\n" +
+                     "\n".join(f"+ FUNCIONA: {x['punto']} ({x['evidencia']})" for x in summ.get("funciona", [])) + "\n" +
+                     "\n".join(f"- NO FUNCIONA: {x['punto']} ({x['evidencia']})" for x in summ.get("no_funciona", [])))
     parts.append(f"OBJETIVO: entre {lo} y {hi} s de vídeo (unas {int(lo * 2.3)}-{int(hi * 2.5)} palabras sumando todas las "
                  f"líneas L), giro emocional antes del segundo {st['reveal_max_s']}, lección de {st['lesson_max_s']} s como máximo, "
                  "cierre con dilema sin respuesta correcta.")
@@ -49,7 +54,8 @@ def build_prompt(series_id, idea, n, st):
                    ("SEGUNDO MEJOR", ranked[1] if len(ranked) > 1 else None),
                    ("PEOR EPISODIO (evita sus fallos)", ranked[-1] if len(ranked) > 2 else None)]:
         if r:
-            parts.append(f"{tag}: {r['title']} — {_fmt_metrics(r['m'])}\n{r['script']}")
+            lessons = "\n".join(f"  · {x}" for x in ((r.get("study") or {}).get("aprendizaje") or []))
+            parts.append(f"{tag}: {r['title']} — {_fmt_metrics(r['m'])}\n{r['script']}" + (f"\nLO QUE APRENDIMOS DE ÉL:\n{lessons}" if lessons else ""))
     sample = next((r for r in data if r["script"].strip()), None)
     if not ranked and sample:
         parts.append("EJEMPLO DE FORMATO:\n" + sample["script"])

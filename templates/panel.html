@@ -49,6 +49,8 @@
 {% else %}<div class="card empty">Sin curvas todavía: Metricool no da la retención.<br><br><a class="btn" href="{{ url_for('pendientes', f='curva') }}">Subir capturas →</a></div>{% endif %}</section>
 
 <section class="sec" id="aprendizaje">
+{% if summary.funciona or summary.no_funciona %}<div class="card"><b>Lo que ha aprendido la IA</b><div class="sub">{{ summary.n }} vídeos estudiados</div>
+{% for i in summary.funciona[:3] %}<div class="rule"><div>✅ {{ i.punto }}</div></div>{% endfor %}{% for i in summary.no_funciona[:3] %}<div class="rule"><div>❌ {{ i.punto }}</div></div>{% endfor %}</div>{% endif %}
 <div class="card">{% for r in rules %}<div class="rule"><div>{{ r.text }}</div><span class="pill {{ r.confidence }}">{{ r.confidence }}</span></div>
 {% else %}<div class="sub">Aún no hay reglas: abre el Playbook para calcularlas.</div>{% endfor %}
 <p><a class="btn sec sm" href="{{ url_for('playbook') }}">Playbook</a> <a class="btn sec sm" href="{{ url_for('precision') }}">Predictor</a></p></div></section>

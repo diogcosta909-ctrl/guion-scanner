@@ -36,7 +36,7 @@ OUTCOMES = {
 CHECKPOINTS = [1, 5, 10, 14, 20, 27, 35, 43, 55]
 
 ROWS_SQL = """
-SELECT e.id, e.title, e.tiktok_id, e.script, e.pred, (e.cover IS NOT NULL) AS has_cover, e.duration_s AS ep_duration, e.features, e.created_at, e.published_at,
+SELECT e.id, e.title, e.tiktok_id, e.study, e.study_sig, e.script, e.pred, (e.cover IS NOT NULL) AS has_cover, e.duration_s AS ep_duration, e.features, e.created_at, e.published_at,
        s.name AS series, s.id AS series_id,
        sn.views, sn.likes, sn.comments, sn.shares, sn.saves,
        sr.avg_watch_s, sr.full_watch_pct, sr.new_followers, sr.revenue, sr.sources,
@@ -202,9 +202,10 @@ def avg_curve(data):
 
 
 def best_worst(data):
-    scored = [r for r in data if r["m"].get("full_watch_pct") is not None]
-    scored.sort(key=lambda r: -r["m"]["full_watch_pct"])
-    return scored
+    full = [r for r in data if r["m"].get("full_watch_pct") is not None]
+    if len(full) >= 3:
+        return sorted(full, key=lambda r: -r["m"]["full_watch_pct"])
+    return sorted((r for r in data if r.get("views")), key=lambda r: -r["views"])
 
 
 def coverage(data):

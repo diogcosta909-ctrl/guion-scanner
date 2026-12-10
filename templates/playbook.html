@@ -1,12 +1,23 @@
 {% extends "base.html" %}{% block body %}
 <h1>Playbook</h1>
+<div class="card" data-study="{{ 1 if running else 0 }}"><b>🧠 Estudio de la IA</b>
+<p class="sub">La IA estudia cada vídeo (guion + métricas, comparado con la cuenta), anota qué ayudó y qué frenó, y con todos los estudios redacta el resumen y las reglas. Cada vídeo nuevo o con datos nuevos se vuelve a estudiar.</p>
+<div class="cov"><div><b>{{ n_studied }}</b>estudiados</div><div><b>{{ n_pending }}</b>pendientes</div></div>
+<p class="st sub">{% if running %}Estudiando… {{ job.done or 0 }}/{{ job.total or 0 }}{% if job.phase=='resumiendo' %} · resumiendo{% endif %}{% elif job.error %}Último error: {{ job.error }}{% endif %}</p>
+<div class="row">{% if not running %}<form method="post" action="{{ url_for('estudio_lanzar') }}"><button class="btn" {{ 'disabled' if not n_pending }}>🧠 Estudiar {{ n_pending }} pendientes</button></form>
+<form method="post" action="{{ url_for('estudio_resumen') }}" data-busy="Resumiendo…"><button class="btn sec sm" {{ 'disabled' if n_studied < 3 }}>Actualizar resumen</button></form>{% endif %}</div></div>
+{% if summary.funciona or summary.no_funciona %}<div class="card"><b>📊 Resumen: lo que funciona y lo que no</b><div class="sub">Con {{ summary.n }} vídeos estudiados.</div>
+{% if summary.funciona %}<h2 style="margin-top:12px">✅ Funciona</h2>{% for i in summary.funciona %}<div class="rule"><div>{{ i.punto }}<div class="sub">{{ i.evidencia }}</div></div></div>{% endfor %}{% endif %}
+{% if summary.no_funciona %}<h2 style="margin-top:12px">❌ No funciona</h2>{% for i in summary.no_funciona %}<div class="rule"><div>{{ i.punto }}<div class="sub">{{ i.evidencia }}</div></div></div>{% endfor %}{% endif %}
+{% if summary.experimentos %}<h2 style="margin-top:12px">🧪 Probar en los próximos</h2>{% for i in summary.experimentos %}<div class="rule"><div>{{ i }}</div></div>{% endfor %}{% endif %}
+{% if summary.vacios %}<p class="sub">Faltan datos para concluir mejor: {{ summary.vacios|join('; ') }}.</p>{% endif %}</div>{% endif %}
 <div class="card"><p class="sub" style="margin-top:0">Lo que se aprende de tus vídeos. Con pocos datos son hipótesis, no verdades: la confianza sube con el número de vídeos.</p>
 <div class="cov"><div><b>{{ cov.views }}</b>con vistas</div><div><b>{{ cov.script }}</b>con guion</div><div><b>{{ cov.full }}</b>con % completo</div><div><b>{{ cov.curve }}</b>con curva</div><div><b>{{ cov.audience }}</b>con «Para ti»</div></div>
 <p class="sub">Con las vistas ya salen reglas de título, hora, duración y serie. Con el guion analizado, de gancho y giro. Con la curva, de retención.
 <a href="{{ url_for('pendientes') }}">Completar datos →</a></p>
 <div class="row"><form method="post" action="{{ url_for('playbook_recalcular') }}"><button class="btn sec sm">🔄 Recalcular</button></form>
 <a class="btn sec sm" href="{{ url_for('precision') }}">📈 Predictor</a>
-<form method="post" action="{{ url_for('playbook_claude') }}" data-busy="Claude está pensando…"><button class="btn sm">🧠 Redactar con Claude</button></form></div></div>
+</div></div>
 {% for src,title,hint in [('manual','Mis reglas',''),('claude','Redactadas por Claude','Interpretan los patrones de abajo.'),('auto','Patrones detectados','Calculados con tus números; cada uno indica cuántos vídeos lo respaldan.')] %}
 {% set group = rules|selectattr('source','equalto',src)|list %}{% if group %}<h2 style="font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);margin:18px 0 4px">{{ title }}</h2>{% if hint %}<p class="sub" style="margin:0 0 8px">{{ hint }}</p>{% endif %}
 <div class="card">{% for r in group %}<div class="rule {{ '' if r.active else 'off' }}"><div>{{ r.text }}<div class="sub">{{ r.evidence_n }} vídeos</div></div>

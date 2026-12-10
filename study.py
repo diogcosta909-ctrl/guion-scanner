@@ -21,7 +21,8 @@ Responde SOLO con un JSON:
 - debil: lista de hasta 5 puntos débiles (con L## y segundo/dato)
 - estructura: {"gancho","giro","leccion","dilema"}: una frase cada uno evaluando cómo está resuelto (qué línea, qué segundo, fuerte o flojo)
 - retencion: lista de hasta 4 {"segundo": número, "linea": "L##", "lectura": "qué pasa ahí"} con las caídas o subidas más importantes de la curva
-- publico: 1 frase sobre el origen del público de este vídeo"""
+- publico: 1 frase sobre el origen del público de este vídeo
+- etiquetas: {"gancho_fuerza","giro_fuerza","leccion_fuerza","dilema_fuerza": cada una "fuerte" | "media" | "floja" | "no hay", "relleno": "sí" | "no" (hay líneas que no hacen avanzar la lección ni la tensión)}. Sé estricto y consistente: estas etiquetas se cuentan en estadísticas entre todos los vídeos."""
 
 COMP_SYSTEM = """Eres el analista de una cuenta de TikTok de series POV. ESTUDIO 2 — COMPARACIÓN: comparas UN vídeo con los datos de los OTROS vídeos de la cuenta (no ves su guion, solo números y títulos). Recibes su posición (percentiles y diferencia con la mediana de los demás), la comparación con su misma serie, franja horaria y tramo de duración, su curva de retención frente a la media de los otros, su origen de público frente a la media, y los vídeos vecinos de su serie. El % «Para ti» es la señal más valiosa. Con pocos vídeos en un grupo (n<4) di que es una pista, no una conclusión. No inventes datos.
 Responde SOLO con un JSON:
@@ -166,7 +167,9 @@ def _norm_solo(raw):
             ret.append({"segundo": analyzer.to_int(x.get("segundo")), "linea": _txt(x.get("linea")), "lectura": _txt(x["lectura"])})
     return {"resumen": _txt(raw.get("resumen")), "fuerte": [_txt(x) for x in raw.get("fuerte") or [] if _txt(x)][:5],
             "debil": [_txt(x) for x in raw.get("debil") or [] if _txt(x)][:5],
-            "estructura": {k: _txt(est.get(k)) for k in ("gancho", "giro", "leccion", "dilema") if est.get(k)}, "retencion": ret[:4], "publico": _txt(raw.get("publico"))}
+            "estructura": {k: _txt(est.get(k)) for k in ("gancho", "giro", "leccion", "dilema") if est.get(k)}, "retencion": ret[:4], "publico": _txt(raw.get("publico")),
+            "etiquetas": {k: v for k, v in ((k, _txt((raw.get("etiquetas") or {}).get(k)).lower().replace("flojo", "floja")) for k in insights.STUDY_TAGS)
+                         if v in (("sí", "no") if k == "relleno" else ("fuerte", "media", "floja", "no hay"))}}
 
 
 def _norm_comp(raw):

@@ -65,3 +65,4 @@ details summary{cursor:pointer;color:var(--acc);font-weight:600;padding:4px 0}
 .est summary{cursor:pointer;font-size:15px;padding:4px 0}.est{border-top:1px solid var(--line);padding-top:10px;margin-top:12px}.est:first-of-type{border:0;margin-top:0}
 .est table th{color:var(--mut);font-weight:600;width:84px;vertical-align:top;font-size:12px;text-transform:uppercase}
 .pill.firme{color:#06281e;background:var(--ok);border-color:var(--ok)}.pill.probable{color:#2a2000;background:var(--acc);border-color:var(--acc)}.pill.flojo{color:#2c0b10;background:var(--bad);border-color:var(--bad)}
+.chk4 .pill.mid{color:var(--acc);border-color:#5a4710}

@@ -36,6 +36,7 @@
 {% if st.datos_que_faltan %}<p class="sub">En duda o faltan: {{ st.datos_que_faltan|join(', ') }}.</p>{% endif %}</details>{% endif %}
 {% set so = st.solo %}{% if so %}<details class="est" {{ 'open' if not st.veredicto }}><summary><b>① Solo el vídeo</b></summary>
 <p>{{ so.resumen }}</p>
+{% if so.etiquetas %}<div class="chk4">{% for k,l in [('gancho_fuerza','Gancho'),('giro_fuerza','Giro'),('leccion_fuerza','Lección'),('dilema_fuerza','Dilema')] %}{% if so.etiquetas.get(k) %}<span class="pill {{ {'fuerte':'ok','media':'mid','floja':'no'}.get(so.etiquetas[k],'') }}">{{ l }}: {{ so.etiquetas[k] }}</span>{% endif %}{% endfor %}{% if so.etiquetas.relleno %}<span class="pill {{ 'no' if so.etiquetas.relleno=='sí' else 'ok' }}">Relleno: {{ so.etiquetas.relleno }}</span>{% endif %}</div>{% endif %}
 {{ pts(so.fuerte,'good','✅ Fuerte') }}{{ pts(so.debil,'bad','❌ Débil') }}{{ estr(so.estructura) }}
 {% if so.retencion %}<span class="hd mid">📉 Retención y guion</span><ul class="pts mid">{% for i in so.retencion %}<li>{{ i.segundo ~ ' s · ' if i.segundo is not none }}{{ i.linea ~ ' · ' if i.linea }}{{ i.lectura }}</li>{% endfor %}</ul>{% endif %}
 {% if so.publico %}<p><b>👥 Público:</b> {{ so.publico }}</p>{% endif %}</details>{% endif %}

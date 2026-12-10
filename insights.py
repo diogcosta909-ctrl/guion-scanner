@@ -19,7 +19,11 @@ CAT_FEATURES = {
     "series": "serie", "franja": "hora de publicación", "finde": "día de publicación",
     "dur_tramo": "duración", "title_q": "título con pregunta", "title_num": "título con número",
     "title_fmt": "formato del título",
+    "gancho_fuerza": "fuerza del gancho (según la IA)", "giro_fuerza": "fuerza del giro (según la IA)",
+    "leccion_fuerza": "fuerza de la lección (según la IA)", "dilema_fuerza": "fuerza del dilema (según la IA)",
+    "relleno": "relleno en el guion (según la IA)", "caida_tramo": "tramo donde más cae la retención",
 }
+STUDY_TAGS = ("gancho_fuerza", "giro_fuerza", "leccion_fuerza", "dilema_fuerza", "relleno")
 OUTCOMES = {
     "views": "vistas",
     "fyp_pct": "% de público «Para ti»",
@@ -124,6 +128,13 @@ def feature_value(row, key):
     if key == "title_fmt":
         low = title.lower()
         return "con «Parte»" if "parte" in low else "con «Día»" if "día" in low or "dia" in low else "sin numerar"
+    if key in STUDY_TAGS:
+        return ((((row.get("study") or {}).get("solo") or {}).get("etiquetas")) or {}).get(key)
+    if key == "caida_tramo":
+        pts = [(t, ret_at(row.get("retention"), t)) for t in [0] + CHECKPOINTS]
+        pts = [(t, v) for t, v in pts if v is not None]
+        drops = [(a[1] - b[1], f"{a[0]}-{b[0]} s") for a, b in zip(pts, pts[1:])] if len(pts) >= 4 else []
+        return max(drops)[1] if drops else None
     return (f.get("ai") or {}).get(key)
 
 

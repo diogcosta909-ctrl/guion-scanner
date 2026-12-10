@@ -284,7 +284,7 @@ def episodio(eid):
     src_chart = charts.bars(sorted(((("⭐ " if k == "for_you" else "") + lab, src[k]) for k, lab in insights.SOURCE_LABELS.items() if src.get(k) is not None),
                                    key=lambda t: -t[1]), "%", 0) if src else None
     return render_template("episodio.html", src_chart=src_chart, ep=ep, pred=ep.get("pred"), f=f, t=t, ai=ai, chart=chart, legend=charts.legend(lines) if lines else None,
-                           series=_series_names(), ep_missing=insights.missing(next((r for r in insights.rows() if r["id"] == eid), {})))
+                           series=_series_names(), ep_missing=insights.missing(next((r for r in insights.rows() if r["id"] == eid), {})), sc=study.counts())
 
 
 @app.post("/e/<int:eid>/editar")
@@ -444,7 +444,7 @@ def pendientes():
         f, [r for r in data if f in r["miss"]])
     shown.sort(key=lambda r: -(r["views"] or 0))
     return render_template("pendientes.html", items=shown, cov=insights.coverage(data), f=f, filters=PEND_FILTERS,
-                           por_analizar=len(study.pending()), n_incomplete=study.incomplete(), running=study.is_running(), job=study.status())
+                           por_analizar=len(study.pending('solo')), n_incomplete=study.incomplete(), running=study.is_running(), job=study.status())
 
 
 # ---------- subida en lote ----------
@@ -584,9 +584,9 @@ def playbook():
     ranked = sorted(with_data, key=lambda r: -r["views"])
     cov = insights.coverage(data)
     cov["views"] = len(with_data)
-    n_studied = sum(1 for r in data if r.get("study") and not insights.missing(r))
+    sc = study.counts(data)
     return render_template("playbook.html", rules=rules, cov=cov, top=ranked[:5], summary=db.get_settings().get("study_summary") or {}, account=db.get_settings().get("study_account") or {},
-                           job=study.status(), running=study.is_running(), n_studied=n_studied, n_pending=len(study.pending()), n_incomplete=study.incomplete(),
+                           job=study.status(), running=study.is_running(), sc=sc,
                            bottom=ranked[-5:][::-1] if len(ranked) > 10 else [])
 
 
@@ -599,7 +599,7 @@ def playbook_recalcular():
 @app.post("/playbook/claude")
 def playbook_claude():
     try:
-        if sum(1 for r in insights.rows() if r.get("study") and not insights.missing(r)) >= 3:
+        if sum(1 for r in insights.rows() if (r.get("study") or {}).get("veredicto") and not insights.missing(r)) >= 3:
             flash(f"Resumen actualizado y {study.summarize()[1]} reglas redactadas.")
         else:
             flash(f"Claude redactó {generator.write_rules()} reglas.")
@@ -608,13 +608,25 @@ def playbook_claude():
     return redirect(url_for("playbook"))
 
 
+ETAPAS = {"solo": "① Estudio de cada vídeo", "comparacion": "② Comparación con los otros vídeos", "final": "③ Estudio final de cada vídeo", "scan": "SCAN de la cuenta y final"}
+
+
 @app.post("/estudio/lanzar")
 def estudio_lanzar():
-    if study.start():
-        flash("SCAN en marcha: 3 estudios por vídeo, luego la cuenta y el resumen final. Puedes cerrar la página, sigue sola.")
+    etapa = request.form.get("etapa", "solo")
+    back = url_for("pendientes") if request.form.get("next") == "pendientes" else url_for("playbook")
+    if etapa not in ETAPAS:
+        return redirect(back)
+    sc = study.counts()
+    if etapa != "solo" and not sc["unlocked"]:
+        flash(f"Esta etapa se activa con {sc['min']} vídeos completos (hay {sc['complete']}).")
+    elif etapa == "scan" and sc["final"] < 3:
+        flash("El scan necesita al menos 3 vídeos con los 3 estudios hechos.")
+    elif study.start(etapa):
+        flash(f"{ETAPAS[etapa]} en marcha. Puedes cerrar la página, sigue sola.")
     else:
         flash("Ya hay un estudio en marcha.")
-    return redirect(url_for("pendientes") if request.form.get("next") == "pendientes" else url_for("playbook"))
+    return redirect(back)
 
 
 @app.get("/estudio/estado")
@@ -648,7 +660,7 @@ def estudiar(eid):
     if not db.query("SELECT 1 FROM episodes WHERE id = %s", (eid,), one=True):
         return "No existe ese episodio", 404
     try:
-        study.study_episode(eid)
+        study.study_episode(eid, request.form.get("etapa", "solo"))
     except Exception as exc:
         flash(f"No se estudia hasta tener todo completo — {exc}" if str(exc).startswith("faltan") else f"No pude estudiar el vídeo: {exc}")
     return redirect(url_for("episodio", eid=eid))

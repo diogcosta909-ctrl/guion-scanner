@@ -177,8 +177,20 @@ def _norm_comp(raw):
             "curva": _txt(raw.get("curva")), "publico": _txt(raw.get("publico")), "contexto": _txt(raw.get("contexto"))}
 
 
-def study_episode(eid, ctx=None):
-    """Clasifica el guion si hace falta y escribe el estudio del vídeo. Devuelve el estudio."""
+MIN_COMPARE = 8   # vídeos completos necesarios para comparar (②), cerrar cada vídeo (③) y hacer el scan
+STAGES = ("solo", "comparacion", "final")
+
+
+def _has(r, k):
+    return bool((r.get("study") or {}).get(k))
+
+
+def n_complete(data=None):
+    return sum(1 for r in (data if data is not None else insights.rows()) if not insights.missing(r))
+
+
+def study_episode(eid, stage="solo", ctx=None):
+    """Una etapa del estudio de un vídeo: solo (①), comparacion (②) o final (③). Solo con datos completos."""
     data = insights.rows()
     r = next((x for x in data if x["id"] == eid), None)
     if not r:
@@ -186,25 +198,37 @@ def study_episode(eid, ctx=None):
     miss = insights.missing(r)
     if miss:
         raise ValueError("faltan datos: " + ", ".join(miss))
-    ctx = ctx or context(data)
-    if (r.get("script") or "").strip() and not (r.get("features") or {}).get("ai"):
-        lines = analyzer.parse_script(r["script"])
-        if lines:
-            ai = analyzer.classify_script(lines)
-            feats = analyzer.build_features(lines, r.get("ep_duration"), ai)
-            old = r.get("features") or {}
-            if old.get("script_source"):
-                feats["script_source"] = old["script_source"]
-            db.query("UPDATE episodes SET features = %s WHERE id = %s", (db.json_(feats), eid))
-            r["features"] = feats
     dumps = lambda o: json.dumps(o, ensure_ascii=False, default=str)
-    solo = _norm_solo(analyzer._ask(SOLO_SYSTEM, dumps(payload(r)), max_tokens=3500, model=MODEL))
-    comp = _norm_comp(analyzer._ask(COMP_SYSTEM, dumps(comparison_payload(r, data)), max_tokens=2500, model=MODEL))
-    raw = analyzer._ask(FINAL_SYSTEM, dumps({"titulo": r["title"], "estudio_1_solo_el_video": solo, "estudio_2_comparado_con_otros": comp}), max_tokens=3000, model=MODEL)
-    study = _norm(raw)
-    study["solo"], study["comparacion"] = solo, comp
-    db.query("UPDATE episodes SET study = %s, study_sig = %s, study_at = now() WHERE id = %s",
-             (db.json_(study), signature(r), eid))
+    old = r.get("study") or {}
+    if stage == "solo":
+        if (r.get("script") or "").strip() and not (r.get("features") or {}).get("ai"):
+            lines = analyzer.parse_script(r["script"])
+            if lines:
+                ai = analyzer.classify_script(lines)
+                feats = analyzer.build_features(lines, r.get("ep_duration"), ai)
+                if (r.get("features") or {}).get("script_source"):
+                    feats["script_source"] = r["features"]["script_source"]
+                db.query("UPDATE episodes SET features = %s WHERE id = %s", (db.json_(feats), eid))
+                r["features"] = feats
+        solo = _norm_solo(analyzer._ask(SOLO_SYSTEM, dumps(payload(r)), max_tokens=3500, model=MODEL))
+        db.query("UPDATE episodes SET study = %s, study_sig = %s, study_at = now() WHERE id = %s", (db.json_({"solo": solo}), signature(r), eid))
+        return {"solo": solo}
+    if n_complete(data) < MIN_COMPARE:
+        raise ValueError(f"el estudio ② y ③ se activan con {MIN_COMPARE} vídeos completos (hay {n_complete(data)})")
+    if not _has(r, "solo"):
+        raise ValueError("primero hay que hacer el estudio ① de este vídeo")
+    if stage == "comparacion":
+        comp = _norm_comp(analyzer._ask(COMP_SYSTEM, dumps(comparison_payload(r, data)), max_tokens=2500, model=MODEL))
+        study = {**old, "comparacion": comp}
+    elif stage == "final":
+        if not _has(r, "comparacion"):
+            raise ValueError("primero hay que hacer el estudio ② de este vídeo")
+        raw = analyzer._ask(FINAL_SYSTEM, dumps({"titulo": r["title"], "estudio_1_solo_el_video": old["solo"], "estudio_2_comparado_con_otros": old["comparacion"]}),
+                            max_tokens=3000, model=MODEL)
+        study = {**old, **_norm(raw)}
+    else:
+        raise ValueError("etapa desconocida")
+    db.query("UPDATE episodes SET study = %s, study_at = now() WHERE id = %s", (db.json_(study), eid))
     return study
 
 
@@ -223,10 +247,29 @@ def _set(**kw):
     return cur
 
 
-def pending():
-    """Solo vídeos con TODOS los datos (guion, media, % completo, curva, público) que no estén estudiados o tengan datos nuevos."""
-    return [r for r in insights.rows() if not insights.missing(r)
-            and (r.get("study") is None or r.get("study_sig") != signature(r))]
+def pending(stage="solo", data=None):
+    """Vídeos completos a los que les toca esa etapa (① solo, ② comparación, ③ final)."""
+    data = data if data is not None else insights.rows()
+    ok = [r for r in data if not insights.missing(r)]
+    fresh = lambda r: r.get("study_sig") == signature(r)
+    if stage == "solo":
+        return [r for r in ok if not _has(r, "solo") or not fresh(r)]
+    if len(ok) < MIN_COMPARE:
+        return []
+    if stage == "comparacion":
+        return [r for r in ok if _has(r, "solo") and fresh(r) and not _has(r, "comparacion")]
+    if stage == "final":
+        return [r for r in ok if _has(r, "comparacion") and fresh(r) and not r["study"].get("veredicto")]
+    return []
+
+
+def counts(data=None):
+    data = data if data is not None else insights.rows()
+    ok = [r for r in data if not insights.missing(r)]
+    return {"complete": len(ok), "incomplete": len(data) - len(ok), "min": MIN_COMPARE, "unlocked": len(ok) >= MIN_COMPARE,
+            "solo": sum(1 for r in ok if _has(r, "solo")), "comparacion": sum(1 for r in ok if _has(r, "comparacion")),
+            "final": sum(1 for r in ok if (r.get("study") or {}).get("veredicto")),
+            "pend": {st: len(pending(st, data)) for st in STAGES}}
 
 
 def incomplete():
@@ -238,21 +281,32 @@ def is_running():
     return bool(st.get("running")) and time.time() - st.get("updated", 0) < STALE_S
 
 
-def start():
+def start(stage="solo"):
     with _lock:
         if is_running():
             return False
-        todo = pending()
-        _set(running=True, total=len(todo), done=0, errors=0, error=None, phase="estudiando", started=time.time())
-        threading.Thread(target=_run, daemon=True).start()
+        todo = len(pending(stage)) if stage in STAGES else 1
+        _set(running=True, total=todo, done=0, errors=0, error=None, phase=stage, started=time.time())
+        threading.Thread(target=_run, args=(stage,), daemon=True).start()
         return True
 
 
-def _run():
+def _run(stage="solo"):
     try:
-        data = insights.rows()
-        ctx = context(data)
-        todo = [r["id"] for r in pending()]
+        if stage == "scan":
+            _set(phase="cuenta")
+            try:
+                account_study()
+            except Exception as exc:
+                _set(error=f"Cuenta: {str(exc)[:160]}")
+            _set(phase="resumiendo")
+            try:
+                summarize()
+                insights.refresh_auto_rules()
+            except Exception as exc:
+                _set(error=f"Scan final: {str(exc)[:160]}")
+            return
+        todo = [r["id"] for r in pending(stage)]
         counters = {"done": 0, "errors": 0}
         guard = threading.Lock()
 
@@ -260,7 +314,7 @@ def _run():
             if counters["errors"] >= 3 and counters["done"] == 0:
                 return
             try:
-                study_episode(eid, ctx)
+                study_episode(eid, stage)
                 with guard:
                     counters["done"] += 1
             except Exception as exc:
@@ -271,22 +325,6 @@ def _run():
 
         with ThreadPoolExecutor(max_workers=3) as pool:
             list(pool.map(one, todo))
-        if counters["done"] or not (db.get_settings().get("study_account")):
-            _set(phase="cuenta")
-            try:
-                account_study()
-            except Exception as exc:
-                _set(error=f"Cuenta: {str(exc)[:160]}")
-        if counters["done"] or not (db.get_settings().get("study_summary")):
-            _set(phase="resumiendo")
-            try:
-                summarize()
-            except Exception as exc:
-                _set(error=f"Resumen: {str(exc)[:160]}")
-            try:
-                insights.refresh_auto_rules()
-            except Exception:
-                pass
     except Exception as exc:
         _set(error=str(exc)[:200])
     finally:
@@ -355,9 +393,9 @@ def account_study():
 # ---------- estudio final (vídeos + cuenta) ----------
 def summarize():
     """Estudio final: junta el estudio de cada vídeo y el de la cuenta."""
-    data = [r for r in insights.rows() if r.get("study") and not insights.missing(r)]
+    data = [r for r in insights.rows() if (r.get("study") or {}).get("veredicto") and not insights.missing(r)]
     if len(data) < 3:
-        raise ValueError("Hacen falta al menos 3 vídeos completos estudiados")
+        raise ValueError("Hacen falta al menos 3 vídeos con los 3 estudios hechos")
     data.sort(key=lambda r: -(r.get("views") or 0))
     table = [{"titulo": r["title"], "serie": r["series"], "vistas": r.get("views"), "para_ti_pct": r.get("fyp_pct"),
               "veredicto": r["study"]["veredicto"], "resumen": r["study"]["resumen"], "aprendizaje": r["study"]["aprendizaje"],

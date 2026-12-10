@@ -9,6 +9,6 @@
 <form method="get" action="{{ url_for('comparar') }}">
 {% for e in eps %}<div class="card ep"><input class="chk" type="checkbox" name="ids" value="{{ e.id }}">{% set link = tt(e) %}<a class="th" {% if link %}href="{{ link }}" target="_blank" rel="noopener"{% else %}href="{{ url_for('episodio', eid=e.id) }}"{% endif %}>{{ cover(e) }}</a>
 <a class="info" href="{{ url_for('episodio', eid=e.id) }}"><b>{{ e.title }}</b>
-<span class="sub">{{ {'funcionó':'✅ ','normal':'➖ ','flojo':'⚠️ '}.get(e.study.veredicto if e.study else '', '') }}{{ '📄 ' if e.script else '⚠ sin guion · ' }}{{ e.series }} · {{ e.views|unit(0,'vistas') }} · ret.14s {{ e.m.ret14|unit(0,'%') }} · completo {{ e.m.full_watch_pct|unit(1,'%') }} · Para ti {{ e.fyp_pct|unit(0,'%') }}</span></a></div>{% endfor %}
+<span class="sub">{{ {'funcionó':'✅ ','normal':'➖ ','flojo':'⚠️ '}.get((e.study or {}).get('veredicto'), '🧠 ' if (e.study or {}).get('solo') else '') }}{{ '📄 ' if e.script else '⚠ sin guion · ' }}{{ e.series }} · {{ e.views|unit(0,'vistas') }} · ret.14s {{ e.m.ret14|unit(0,'%') }} · completo {{ e.m.full_watch_pct|unit(1,'%') }} · Para ti {{ e.fyp_pct|unit(0,'%') }}</span></a></div>{% endfor %}
 <div class="row"><button id="cmp" class="btn" disabled>Comparar</button><span class="sub">Marca de 2 a 5.</span></div></form>
 {% else %}<div class="card empty">No hay episodios con ese filtro.</div>{% endif %}{% endblock %}

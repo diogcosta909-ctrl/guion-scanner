@@ -36,7 +36,7 @@
 {% if st.aprendizaje %}<b>📌 Para el próximo guion</b><ul>{% for i in st.aprendizaje %}<li>{{ i }}</li>{% endfor %}</ul>{% endif %}
 {% if st.datos_que_faltan %}<p class="sub">Para estudiarlo mejor faltan: {{ st.datos_que_faltan|join(', ') }}.</p>{% endif %}
 {% else %}<p class="sub">Aún no estudiado. La IA lee el guion y las métricas, los compara con el resto de la cuenta y apunta qué ayudó y qué frenó.</p>{% endif %}
-<form method="post" action="{{ url_for('estudiar', eid=ep.id) }}" data-busy="Estudiando…"><button class="btn {{ 'sec' if st else '' }} sm">{{ 'Volver a estudiar' if st else '🧠 Estudiar este vídeo' }}</button></form></div>
+<form method="post" action="{{ url_for('estudiar', eid=ep.id) }}" data-busy="Estudiando…">{% if ep_missing %}<p class="sub">Se estudiará cuando esté completo. Falta: {{ ep_missing|join(', ') }}.</p>{% else %}<button class="btn {{ 'sec' if st else '' }} sm">{{ 'Volver a estudiar' if st else '🧠 Estudiar este vídeo' }}</button>{% endif %}</form></div>
 
 {% if pred and pred.score is not none %}<div class="card"><h2>Predicho antes de publicar</h2><p>Nota checklist <b>{{ pred.score }}</b>{% if pred.model and pred.model.ret14 %} · retención 14 s prevista <b>{{ pred.model.ret14.value|num }}%</b> (real: {{ ep.m.ret14|unit(0,'%') }}){% endif %}</p></div>{% endif %}
 <div class="card"><h2>Analíticas</h2>

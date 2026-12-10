@@ -9,10 +9,10 @@
 <b>⚡ Subir muchas de golpe</b>
 <p class="sub">Elige hasta 24 capturas de varios vídeos a la vez. Claude lee el título o las vistas de cada una, las asigna a su vídeo y junta las del mismo vídeo (resumen + retención). Mejor si las haces seguidas y en orden, así las que no enseñan el título van con la anterior.</p>
 <input type="file" name="capturas" accept="image/*" multiple required><p><button class="btn">Leer todas</button></p></form>
-{% if por_analizar or running %}<div class="card" data-study="{{ 1 if running else 0 }}"><b>🧠 Estudio de la IA</b>
-<p class="sub">La IA estudia cada vídeo (guion + métricas): saca gancho, giro, lección y dilema, qué ayudó y qué frenó, y de ahí salen las reglas del Playbook.</p>
+<div class="card" data-study="{{ 1 if running else 0 }}"><b>🧠 Estudio de la IA</b>
+<p class="sub">Solo estudia vídeos con todo completo (guion, media, % completo, curva y público), así cada conclusión es precisa. Faltan datos en <b>{{ n_incomplete }}</b> vídeos.</p>
 <p class="st">{% if running %}Estudiando… {{ job.done or 0 }}/{{ job.total or 0 }}{% endif %}</p>
-{% if not running %}<form method="post" action="{{ url_for('estudio_lanzar') }}"><input type="hidden" name="next" value="pendientes"><button class="btn">Estudiar los {{ por_analizar }} pendientes</button></form>{% endif %}</div>{% endif %}
+{% if not running %}<form method="post" action="{{ url_for('estudio_lanzar') }}"><input type="hidden" name="next" value="pendientes"><button class="btn" {{ 'disabled' if not por_analizar }}>Estudiar {{ por_analizar }} completos</button></form>{% endif %}</div>
 <nav class="chips" style="position:static;margin-top:0">{% for k,l in filters %}<a href="?f={{ k }}" class="{{ 'on' if k==f }}">{{ l }}</a>{% endfor %}</nav>
 {% for e in items %}<div class="card pend" id="e{{ e.id }}">{% set link = tt(e) %}<a class="th" {% if link %}href="{{ link }}" target="_blank" rel="noopener"{% else %}href="{{ url_for('episodio', eid=e.id) }}"{% endif %}>{{ cover(e) }}</a><div>
 <h3><a {% if link %}href="{{ link }}" target="_blank" rel="noopener"{% else %}href="{{ url_for('episodio', eid=e.id) }}"{% endif %}>{{ e.title }}</a></h3>

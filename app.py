@@ -284,7 +284,7 @@ def episodio(eid):
     src_chart = charts.bars(sorted(((("⭐ " if k == "for_you" else "") + lab, src[k]) for k, lab in insights.SOURCE_LABELS.items() if src.get(k) is not None),
                                    key=lambda t: -t[1]), "%", 0) if src else None
     return render_template("episodio.html", src_chart=src_chart, ep=ep, pred=ep.get("pred"), f=f, t=t, ai=ai, chart=chart, legend=charts.legend(lines) if lines else None,
-                           series=_series_names())
+                           series=_series_names(), ep_missing=insights.missing(next((r for r in insights.rows() if r["id"] == eid), {})))
 
 
 @app.post("/e/<int:eid>/editar")
@@ -444,7 +444,7 @@ def pendientes():
         f, [r for r in data if f in r["miss"]])
     shown.sort(key=lambda r: -(r["views"] or 0))
     return render_template("pendientes.html", items=shown, cov=insights.coverage(data), f=f, filters=PEND_FILTERS,
-                           por_analizar=len(study.pending()), running=study.is_running(), job=study.status())
+                           por_analizar=len(study.pending()), n_incomplete=study.incomplete(), running=study.is_running(), job=study.status())
 
 
 # ---------- subida en lote ----------
@@ -584,9 +584,9 @@ def playbook():
     ranked = sorted(with_data, key=lambda r: -r["views"])
     cov = insights.coverage(data)
     cov["views"] = len(with_data)
-    n_studied = sum(1 for r in data if r.get("study"))
+    n_studied = sum(1 for r in data if r.get("study") and not insights.missing(r))
     return render_template("playbook.html", rules=rules, cov=cov, top=ranked[:5], summary=db.get_settings().get("study_summary") or {},
-                           job=study.status(), running=study.is_running(), n_studied=n_studied, n_pending=len(study.pending()),
+                           job=study.status(), running=study.is_running(), n_studied=n_studied, n_pending=len(study.pending()), n_incomplete=study.incomplete(),
                            bottom=ranked[-5:][::-1] if len(ranked) > 10 else [])
 
 
@@ -599,7 +599,7 @@ def playbook_recalcular():
 @app.post("/playbook/claude")
 def playbook_claude():
     try:
-        if sum(1 for r in insights.rows() if r.get("study")) >= 3:
+        if sum(1 for r in insights.rows() if r.get("study") and not insights.missing(r)) >= 3:
             flash(f"Resumen actualizado y {study.summarize()[1]} reglas redactadas.")
         else:
             flash(f"Claude redactó {generator.write_rules()} reglas.")
@@ -640,7 +640,7 @@ def estudiar(eid):
     try:
         study.study_episode(eid)
     except Exception as exc:
-        flash(f"No pude estudiar el vídeo: {exc}")
+        flash(f"No se estudia hasta tener todo completo — {exc}" if str(exc).startswith("faltan") else f"No pude estudiar el vídeo: {exc}")
     return redirect(url_for("episodio", eid=eid))
 
 

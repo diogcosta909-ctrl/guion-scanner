@@ -14,7 +14,7 @@ import insights
 MODEL = os.environ.get("GEN_MODEL", "claude-sonnet-5-5")
 STALE_S = 150
 
-STUDY_SYSTEM = """Eres el analista de guiones de una serie de vídeos cortos de TikTok (POV interactivos). Estudias UN vídeo: su guion y sus métricas, comparados con el resto de la cuenta. Tu estudio alimenta un playbook, así que cada afirmación debe apoyarse en un dato que te doy o en una línea concreta del guion (cita L07, L12…). No inventes métricas que no aparezcan; si faltan datos (curva de retención, % Para ti, guion…) dilo en datos_que_faltan y baja la confianza. Un solo vídeo no prueba causas: habla de indicios. El % de público «Para ti» es la señal más importante de viralidad: cuanto más alto, más lo empuja TikTok a desconocidos. Compara siempre con la mediana de la cuenta.
+STUDY_SYSTEM = """Eres el analista de guiones de una serie de vídeos cortos de TikTok (POV interactivos). Estudias UN vídeo: su guion y sus métricas, comparados con el resto de la cuenta. Tu estudio alimenta un playbook, así que cada afirmación debe apoyarse en un dato que te doy o en una línea concreta del guion (cita L07, L12…). Este vídeo tiene TODOS los datos (guion, vistas, media vista, % completo, curva de retención y origen del público): úsalos todos y sé preciso, sin generalidades. Relaciona la curva con las líneas del guion: en qué segundo cae la gente y qué línea suena ahí. No inventes métricas que no aparezcan. Un solo vídeo no prueba causas: habla de indicios. El % de público «Para ti» es la señal más importante de viralidad: cuanto más alto, más lo empuja TikTok a desconocidos. Compara siempre con la mediana de la cuenta.
 Responde SOLO con un JSON con estas claves:
 - veredicto: "funcionó" | "normal" | "flojo" | "sin_datos" (según vistas y % Para ti frente a la mediana de la cuenta)
 - resumen: 1-2 frases con lo esencial
@@ -89,6 +89,9 @@ def study_episode(eid, ctx=None):
     r = next((x for x in data if x["id"] == eid), None)
     if not r:
         raise ValueError("no existe el episodio")
+    miss = insights.missing(r)
+    if miss:
+        raise ValueError("faltan datos: " + ", ".join(miss))
     ctx = ctx or context(data)
     if (r.get("script") or "").strip() and not (r.get("features") or {}).get("ai"):
         lines = analyzer.parse_script(r["script"])
@@ -123,8 +126,13 @@ def _set(**kw):
 
 
 def pending():
-    return [r for r in insights.rows() if (r.get("script") or "").strip() or r.get("views")
-            if r.get("study") is None or r.get("study_sig") != signature(r)]
+    """Solo vídeos con TODOS los datos (guion, media, % completo, curva, público) que no estén estudiados o tengan datos nuevos."""
+    return [r for r in insights.rows() if not insights.missing(r)
+            and (r.get("study") is None or r.get("study_sig") != signature(r))]
+
+
+def incomplete():
+    return sum(1 for r in insights.rows() if insights.missing(r))
 
 
 def is_running():
@@ -183,9 +191,9 @@ def _run():
 
 # ---------- resumen global y reglas ----------
 def summarize():
-    data = [r for r in insights.rows() if r.get("study")]
+    data = [r for r in insights.rows() if r.get("study") and not insights.missing(r)]
     if len(data) < 3:
-        raise ValueError("Hacen falta al menos 3 vídeos estudiados")
+        raise ValueError("Hacen falta al menos 3 vídeos completos estudiados")
     data.sort(key=lambda r: -(r.get("views") or 0))
     table = [{"titulo": r["title"], "serie": r["series"], "vistas": r.get("views"), "para_ti_pct": r.get("fyp_pct"),
               "veredicto": r["study"]["veredicto"], "resumen": r["study"]["resumen"], "aprendizaje": r["study"]["aprendizaje"],

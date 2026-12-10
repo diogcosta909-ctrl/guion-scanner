@@ -1,10 +1,10 @@
 {% extends "base.html" %}{% block body %}
 <h1>Playbook</h1>
 <div class="card" data-study="{{ 1 if running else 0 }}"><b>🧠 Estudio de la IA</b>
-<p class="sub">La IA estudia cada vídeo (guion + métricas, comparado con la cuenta), anota qué ayudó y qué frenó, y con todos los estudios redacta el resumen y las reglas. Cada vídeo nuevo o con datos nuevos se vuelve a estudiar.</p>
-<div class="cov"><div><b>{{ n_studied }}</b>estudiados</div><div><b>{{ n_pending }}</b>pendientes</div></div>
+<p class="sub">La IA estudia cada vídeo (guion + métricas, comparado con la cuenta), anota qué ayudó y qué frenó, y con todos los estudios redacta el resumen y las reglas. Solo se estudian los vídeos con todos los datos completos; los incompletos esperan a que subas lo que falta (ver Pendientes).</p>
+<div class="cov"><div><b>{{ n_studied }}</b>estudiados</div><div><b>{{ n_pending }}</b>listos para estudiar</div><div><b>{{ n_incomplete }}</b>incompletos</div></div>
 <p class="st sub">{% if running %}Estudiando… {{ job.done or 0 }}/{{ job.total or 0 }}{% if job.phase=='resumiendo' %} · resumiendo{% endif %}{% elif job.error %}Último error: {{ job.error }}{% endif %}</p>
-<div class="row">{% if not running %}<form method="post" action="{{ url_for('estudio_lanzar') }}"><button class="btn" {{ 'disabled' if not n_pending }}>🧠 Estudiar {{ n_pending }} pendientes</button></form>
+<div class="row">{% if not running %}<form method="post" action="{{ url_for('estudio_lanzar') }}"><button class="btn" {{ 'disabled' if not n_pending }}>🧠 Estudiar {{ n_pending }} completos</button></form>
 <form method="post" action="{{ url_for('estudio_resumen') }}" data-busy="Resumiendo…"><button class="btn sec sm" {{ 'disabled' if n_studied < 3 }}>Actualizar resumen</button></form>{% endif %}</div></div>
 {% if summary.funciona or summary.no_funciona %}<div class="card"><b>📊 Resumen: lo que funciona y lo que no</b><div class="sub">Con {{ summary.n }} vídeos estudiados.</div>
 {% if summary.funciona %}<h2 style="margin-top:12px">✅ Funciona</h2>{% for i in summary.funciona %}<div class="rule"><div>{{ i.punto }}<div class="sub">{{ i.evidencia }}</div></div></div>{% endfor %}{% endif %}

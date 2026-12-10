@@ -1,4 +1,5 @@
 """Guía de una serie: se pega entera, la IA corrige cada día con lo aprendido y se guarda por serie."""
+import hashlib
 import re
 import threading
 import time
@@ -11,7 +12,7 @@ import insights
 STALE_S = 240
 BATCH_CHARS = 5000
 BATCH_DAYS = 4
-NO_THINK = {"thinking": {"type": "disabled"}}
+NO_THINK = [{"thinking": {"type": "disabled"}}, {"output_config": {"effort": "low"}}]
 SINGLE_MAX = 22000
 HEAD_RE = re.compile(r"^[ \t>#*_\-–—•]*(?:d[ií]a|day|parte|episodio|cap[ií]tulo|cap|ep)\.?\s*(\d{1,3})\b", re.I | re.M)
 
@@ -26,7 +27,7 @@ Tu trabajo: corregir cada día para que, al convertirlo en guion, salga SIEMPRE 
 7) Continuidad: cada día arranca de donde acabó el anterior y deja el siguiente enganchado; respeta la biblia, los personajes y el arco de la guía.
 8) Aplica las reglas y estudios aprendidos: repite lo que funciona y elimina lo que falló en vídeos reales.
 Cada cambio debe apoyarse en un dato real del scanner (un vídeo con su métrica, una regla o un estudio) y ese dato va en «evidencia»; si no tienes dato que lo respalde, no lo cambies. Reglas de edición: cambia SOLO lo que falla; si un día ya está bien, devuélvelo igual (estado "bien"). No cambies el arco general ni los hechos que otros días necesitan. Mantén EXACTAMENTE el mismo formato, cabeceras, campos y orden del bloque original (si el original tiene «Día 6 — título», «Dilema: A / B», etc., el corregido también). No añadas comentarios dentro del texto del día: las notas van en su campo. Si un campo dice «FALTA» (por ejemplo «Engancha con el día siguiente»), rellénalo tú con lo que se deduce del día siguiente y de los dilemas: qué cambia en el día N+1 según la opción que gane, sin romper la historia ni destapar nada. Si el autor dejó NOTAS con fallos conocidos de la guía (dilemas repetidos, reglas que chocan, escenarios repetidos), arréglalos en los días que te toca corregir sin tocar los días ya publicados.
-Responde SOLO con un JSON válido:
+Responde directamente, sin deliberar largo: tu respuesta es solo el JSON. Responde SOLO con un JSON válido:
 {"dias":[{"dia":6,"estado":"bien|mejorado|rehecho","nota":"una frase con el veredicto del día","cambios":["qué cambiaste y por qué, breve"],"evidencia":["dato del scanner que lo respalda: vídeo y métrica o regla, breve"],"texto":"el bloque completo del día ya corregido"}]}
 Un elemento por cada día recibido, en el mismo orden y con el mismo número."""
 
@@ -197,7 +198,7 @@ def _batches(days):
 
 
 def _tokens(chars, ndays):
-    return min(14000, int(chars / 2.0) + 600 * ndays + 2000)
+    return min(14000, max(8000, int(chars / 2.0) + 600 * ndays + 2000))
 
 
 def _head(text, n=170):
@@ -240,26 +241,39 @@ def review(series_id, text, published=0):
     days_todo = [d for d in days if d["dia"] > published]
     if not days_todo:
         raise ValueError("Todos los días están marcados como ya publicados; no queda nada que corregir.")
-    batches = _batches(days_todo)
-    _set(total=len(batches), done=0)
+    _set(total=len(days_todo), done=0)
     arc = "\n".join(f"- Día {d['dia']}: {_head(d['texto'])}" for d in days)
-    done_days = [{"dia": d["dia"], "estado": "publicado", "nota": "Ya publicado: no se toca.", "cambios": [], "texto": d["texto"]} for d in pub]
+    done_days = {d["dia"]: {"dia": d["dia"], "estado": "publicado", "nota": "Ya publicado: no se toca.", "cambios": [], "evidencia": [], "texto": d["texto"]} for d in pub}
     fixed_heads = [f"- Día {d['dia']} (YA PUBLICADO, no se toca): {_head(d['texto'], 330)}" for d in pub]
-    for i, b in enumerate(batches):
-        body = "\n\n=====\n\n".join(d["texto"] for d in b)
-        content = (f"{ctx}\n\nPREÁMBULO DE LA GUÍA:\n{pre or '(ninguno)'}\n\n"
-                   f"ARCO COMPLETO (resumen original de todos los días):\n{arc}\n\n"
-                   + (f"DÍAS YA CORREGIDOS ANTES (no repitas sus dilemas ni escenas):\n" + "\n".join(fixed_heads) + "\n\n" if fixed_heads else "")
-                   + f"DÍAS A CORREGIR AHORA ({', '.join(str(d['dia']) for d in b)}), separados por =====:\n{body}")
-        r = analyzer._ask(SYSTEM, content, _tokens(len(body), len(b)), generator.GEN_MODEL, NO_THINK)
-        got = {int(x.get("dia")): x for x in (r.get("dias") or []) if isinstance(x, dict) and str(x.get("dia", "")).isdigit()}
-        for d in b:
-            nd = _norm_day(got.get(d["dia"]) or {"estado": "bien", "nota": "Sin respuesta de la IA para este día; se mantiene el original."}, d)
-            done_days.append(nd)
-            fixed_heads.append(f"- Día {nd['dia']}: {_head(nd['texto'])}")
+    h = hashlib.md5((text + str(published)).encode()).hexdigest()
+    part = db.get_settings().get("guia_partial") or {}
+    saved = part.get("days", {}) if part.get("hash") == h and part.get("series_id") == series_id else {}
+    fallidos = []
+    for i, d in enumerate(days_todo):
+        if str(d["dia"]) in saved:
+            nd = saved[str(d["dia"])]
+        else:
+            content = (f"{ctx}\n\nPREÁMBULO DE LA GUÍA:\n{pre or '(ninguno)'}\n\n"
+                       f"ARCO COMPLETO (resumen original de todos los días):\n{arc}\n\n"
+                       + (f"DÍAS YA CORREGIDOS ANTES (no repitas sus dilemas ni escenas):\n" + "\n".join(fixed_heads) + "\n\n" if fixed_heads else "")
+                       + f"DÍAS A CORREGIR AHORA ({d['dia']}), separados por =====:\n{d['texto']}")
+            try:
+                r = analyzer._ask(SYSTEM, content, _tokens(len(d["texto"]), 1), generator.GEN_MODEL, NO_THINK)
+                got = {int(x.get("dia")): x for x in (r.get("dias") or []) if isinstance(x, dict) and str(x.get("dia", "")).isdigit()}
+                nd = _norm_day(got.get(d["dia"]) or {"estado": "bien", "nota": "Sin respuesta de la IA para este día; se mantiene el original."}, d)
+                saved[str(d["dia"])] = nd
+                db.save_settings({"guia_partial": {"hash": h, "series_id": series_id, "days": saved}})
+            except Exception as exc:
+                fallidos.append(f"Día {d['dia']}: {str(exc)[:200]}")
+                nd = {"dia": d["dia"], "estado": "sin corregir", "nota": "No se pudo corregir este día; vuelve a corregir.", "cambios": [], "evidencia": [], "texto": d["texto"]}
+        done_days[d["dia"]] = nd
+        fixed_heads.append(f"- Día {nd['dia']}: {_head(nd['texto'])}")
         _set(done=i + 1)
+    if fallidos and len(fallidos) == len(days_todo):
+        raise ValueError(fallidos[0])
+    done_days = [done_days[k] for k in sorted(done_days)]
     guide = "\n\n".join(([pre] if pre else []) + [d["texto"] for d in done_days])
-    review_ = {"dias": [{k: v for k, v in d.items() if k != "texto"} for d in done_days], "n": len(done_days), "publicados": published}
+    review_ = {"dias": [{k: v for k, v in d.items() if k != "texto"} for d in done_days], "n": len(done_days), "publicados": published, "fallidos": fallidos}
     try:
         info = "\n".join(f"- Día {d['dia']} [{d['estado']}]: {_head(d['texto'], 260)} · {d['nota']}" for d in done_days)
         s = analyzer._ask(SUMMARY_SYSTEM, f"{ctx}\n\nGUÍA CORREGIDA:\n{info}", 1800, generator.GEN_MODEL, NO_THINK)

@@ -90,24 +90,31 @@ def _json_from(text):
 
 
 def _ask(system, content, max_tokens=1500, model=None, extra=None):
-    """Pide JSON a Claude. Si viene cortado o sin JSON, reintenta con más margen y un recordatorio."""
-    last = ""
-    for attempt, mt in enumerate((max_tokens, min(max_tokens * 2, 20000) if extra else max_tokens * 2)):
+    """Pide JSON a Claude. Si viene cortado o sin JSON, reintenta con más margen y un recordatorio.
+    `extra` puede ser un dict (o una lista de dicts a probar por orden) con parámetros opcionales de la API."""
+    cands = (extra if isinstance(extra, list) else [extra]) if extra else []
+    last, rejected = "", []
+    for attempt, mt in enumerate((max_tokens, min(max_tokens * 2, 20000) if cands else max_tokens * 2)):
         kw = dict(model=model or MODEL, max_tokens=mt,
                   system=system + ("\n\nIMPORTANTE: responde ÚNICAMENTE con el objeto JSON pedido, sin texto antes ni después, sin ``` y sin explicaciones." if attempt else ""),
                   messages=[{"role": "user", "content": content}])
-        try:
-            msg = client().messages.create(**kw, **(extra or {}))
-        except anthropic.BadRequestError:
-            if not extra:
-                raise
-            extra = None
-            msg = client().messages.create(**kw)
+        msg = None
+        for ex in list(cands) + [None]:
+            try:
+                msg = client().messages.create(**kw, **(ex or {}))
+                break
+            except anthropic.BadRequestError as exc:
+                if ex is None:
+                    raise
+                rejected.append(f"{list(ex)[0]} rechazado: {str(exc)[:90]}")
+                cands = [c for c in cands if c is not ex]
         text = "".join(b.text for b in msg.content if b.type == "text")
         try:
             return _json_from(text)
         except ValueError:
-            last = f"parada={getattr(msg, 'stop_reason', '?')}, texto={text[:120]!r}"
+            kinds = [b.type for b in msg.content]
+            out = getattr(getattr(msg, "usage", None), "output_tokens", "?")
+            last = f"parada={getattr(msg, 'stop_reason', '?')}, bloques={kinds}, tokens_salida={out}, texto={text[:120]!r}" + (f", {rejected[-1]}" if rejected else "")
         except json.JSONDecodeError as exc:
             last = f"JSON roto ({exc.msg}), parada={getattr(msg, 'stop_reason', '?')}"
     raise ValueError(f"La respuesta de Claude no trae JSON válido ({last})")

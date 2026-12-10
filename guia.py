@@ -8,8 +8,9 @@ import db
 import generator
 
 STALE_S = 240
-BATCH_CHARS = 8500
-BATCH_DAYS = 6
+BATCH_CHARS = 5000
+BATCH_DAYS = 4
+NO_THINK = {"thinking": {"type": "disabled"}}
 SINGLE_MAX = 22000
 HEAD_RE = re.compile(r"^[ \t>#*_\-–—•]*(?:d[ií]a|day|parte|episodio|cap[ií]tulo|cap|ep)\.?\s*(\d{1,3})\b", re.I | re.M)
 
@@ -125,7 +126,7 @@ def _batches(days):
 
 
 def _tokens(chars, ndays):
-    return min(10000, int(chars / 2.4) + 400 * ndays + 800)
+    return min(14000, int(chars / 2.0) + 600 * ndays + 2000)
 
 
 def _head(text, n=170):
@@ -152,7 +153,7 @@ def review(series_id, text):
         if len(text) > SINGLE_MAX:
             raise ValueError("No encuentro los días. Cada día debe empezar con «Día 1», «Día 2»… para poder corregirlos uno a uno.")
         _set(total=1, done=0)
-        r = analyzer._ask(SINGLE_SYSTEM, f"{ctx}\n\nGUÍA A CORREGIR:\n{text}", _tokens(len(text), 3), generator.GEN_MODEL)
+        r = analyzer._ask(SINGLE_SYSTEM, f"{ctx}\n\nGUÍA A CORREGIR:\n{text}", _tokens(len(text), 3), generator.GEN_MODEL, NO_THINK)
         guide = str(r.get("guia") or "").strip()
         if not guide:
             raise ValueError("Claude no devolvió la guía corregida")
@@ -170,7 +171,7 @@ def review(series_id, text):
                    f"ARCO COMPLETO (resumen original de todos los días):\n{arc}\n\n"
                    + (f"DÍAS YA CORREGIDOS ANTES (no repitas sus dilemas ni escenas):\n" + "\n".join(fixed_heads) + "\n\n" if fixed_heads else "")
                    + f"DÍAS A CORREGIR AHORA ({', '.join(str(d['dia']) for d in b)}), separados por =====:\n{body}")
-        r = analyzer._ask(SYSTEM, content, _tokens(len(body), len(b)), generator.GEN_MODEL)
+        r = analyzer._ask(SYSTEM, content, _tokens(len(body), len(b)), generator.GEN_MODEL, NO_THINK)
         got = {int(x.get("dia")): x for x in (r.get("dias") or []) if isinstance(x, dict) and str(x.get("dia", "")).isdigit()}
         for d in b:
             nd = _norm_day(got.get(d["dia"]) or {"estado": "bien", "nota": "Sin respuesta de la IA para este día; se mantiene el original."}, d)
@@ -181,7 +182,7 @@ def review(series_id, text):
     review_ = {"dias": [{k: v for k, v in d.items() if k != "texto"} for d in done_days], "n": len(done_days)}
     try:
         info = "\n".join(f"- Día {d['dia']} [{d['estado']}]: {_head(d['texto'], 260)} · {d['nota']}" for d in done_days)
-        s = analyzer._ask(SUMMARY_SYSTEM, f"{ctx}\n\nGUÍA CORREGIDA:\n{info}", 1800, generator.GEN_MODEL)
+        s = analyzer._ask(SUMMARY_SYSTEM, f"{ctx}\n\nGUÍA CORREGIDA:\n{info}", 1800, generator.GEN_MODEL, NO_THINK)
         review_.update({k: s.get(k) for k in ("resumen", "flojos", "repetidos", "huecos") if s.get(k)})
     except Exception as exc:
         review_["resumen_error"] = str(exc)[:160]

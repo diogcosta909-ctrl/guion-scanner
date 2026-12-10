@@ -89,16 +89,20 @@ def _json_from(text):
     return json.loads(text[start:end + 1])
 
 
-def _ask(system, content, max_tokens=1500, model=None):
+def _ask(system, content, max_tokens=1500, model=None, extra=None):
     """Pide JSON a Claude. Si viene cortado o sin JSON, reintenta con más margen y un recordatorio."""
     last = ""
-    for attempt, mt in enumerate((max_tokens, max_tokens * 2)):
-        msg = client().messages.create(
-            model=model or MODEL,
-            max_tokens=mt,
-            system=system + ("\n\nIMPORTANTE: responde ÚNICAMENTE con el objeto JSON pedido, sin texto antes ni después, sin ``` y sin explicaciones." if attempt else ""),
-            messages=[{"role": "user", "content": content}],
-        )
+    for attempt, mt in enumerate((max_tokens, min(max_tokens * 2, 20000) if extra else max_tokens * 2)):
+        kw = dict(model=model or MODEL, max_tokens=mt,
+                  system=system + ("\n\nIMPORTANTE: responde ÚNICAMENTE con el objeto JSON pedido, sin texto antes ni después, sin ``` y sin explicaciones." if attempt else ""),
+                  messages=[{"role": "user", "content": content}])
+        try:
+            msg = client().messages.create(**kw, **(extra or {}))
+        except anthropic.BadRequestError:
+            if not extra:
+                raise
+            extra = None
+            msg = client().messages.create(**kw)
         text = "".join(b.text for b in msg.content if b.type == "text")
         try:
             return _json_from(text)

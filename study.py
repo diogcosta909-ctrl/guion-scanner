@@ -45,7 +45,7 @@ Responde SOLO con un JSON:
 - confianza: "baja" | "media" | "alta"
 - datos_que_faltan: lista de datos que faltan o están en duda"""
 
-ACCOUNT_SYSTEM = """Eres el analista de la CUENTA de TikTok @escribirconpinti (series POV interactivas). Estudias la cuenta como un todo, SIN mirar guiones concretos: solo números agregados de vídeos con datos completos (vistas, % Para ti, % visto completo, retención, origen del público, serie, hora, duración, tipo de gancho/dilema) y los patrones estadísticos ya calculados. Responde qué series, horas, duraciones y formatos mueven la cuenta, cómo evoluciona (tendencia), de dónde viene el público, cómo es la curva de retención típica y dónde está el techo y el suelo. El % «Para ti» alto es lo más valioso. Cada punto debe citar el dato y el número de vídeos (n); con n<5 es hipótesis. No inventes datos ni mezcles causas con correlaciones.
+ACCOUNT_SYSTEM = """Eres el analista de la CUENTA de TikTok @escribirconpinti (series POV interactivas). Estudias la cuenta como un todo, SIN mirar guiones concretos: solo números agregados de vídeos con datos completos (vistas, % Para ti, % visto completo, retención, origen del público, serie, hora, duración, tipo de gancho/dilema) y los patrones estadísticos ya calculados. Responde qué series, horas, duraciones y formatos mueven la cuenta, cómo evoluciona (tendencia), de dónde viene el público, cómo es la curva de retención típica y dónde está el techo y el suelo. El % «Para ti» alto es lo más valioso. Cada punto debe citar el dato y el número de vídeos (n); con n<5 es hipótesis. No inventes datos ni mezcles causas con correlaciones. IMPORTANTE: el JSON ya trae por serie las fechas, los seguidores nuevos, los totales y tasas de me gusta/comentarios/compartidos/guardados, el origen del público y la curva de retención, además de una cronología completa y la tendencia por tercios con su mezcla de series: úsalos. En «vacios» pon SOLO lo que de verdad no aparece en el JSON (por ejemplo series con pocos vídeos completos, indicando su n, o métricas a 0 en todos los vídeos), nunca algo que sí viene.
 Responde SOLO con un JSON:
 - resumen: 2-3 frases sobre el estado de la cuenta
 - fortalezas: lista de {"punto","evidencia"} (máx. 6)
@@ -355,9 +355,28 @@ def account_stats(data):
     series = {}
     for r in data:
         series.setdefault(r["series"] or "sin serie", []).append(r)
-    out["por_serie"] = {k: {"n": len(v), "mediana_vistas": _med([r["views"] for r in v]), "mediana_para_ti_pct": _med([r["m"].get("fyp_pct") for r in v]),
-                           "mediana_completo_pct": _med([r["m"].get("full_watch_pct") for r in v]), "mediana_ret14_pct": _med([r["m"].get("ret14") for r in v])}
-                        for k, v in series.items()}
+    def serie_block(v):
+        tot = lambda key: sum(x.get(key) or 0 for x in v)
+        src = {}
+        for k, lab in insights.SOURCE_LABELS.items():
+            vals = [x["sources"].get(k) for x in v if x.get("sources") and x["sources"].get(k) is not None]
+            if vals:
+                src[lab] = round(statistics.fmean(vals), 1)
+        dates = sorted(str(x["published_at"])[:10] for x in v if x.get("published_at"))
+        fol = [x.get("new_followers") for x in v if x.get("new_followers") is not None]
+        return {"n": len(v), "primer_video": dates[0] if dates else None, "ultimo_video": dates[-1] if dates else None,
+                "mediana_vistas": _med([x["views"] for x in v]), "mediana_para_ti_pct": _med([x["m"].get("fyp_pct") for x in v]),
+                "mediana_completo_pct": _med([x["m"].get("full_watch_pct") for x in v]), "mediana_ret14_pct": _med([x["m"].get("ret14") for x in v]),
+                "seguidores_nuevos": {"total": sum(fol), "mediana_por_video": _med(fol), "videos_con_dato": len(fol)} if fol else "sin dato",
+                "totales": {"vistas": tot("views"), "me_gusta": tot("likes"), "comentarios": tot("comments"), "compartidos": tot("shares"), "guardados": tot("saves")},
+                "por_100_vistas_mediana": {"me_gusta": _med([x["m"].get("like_rate") for x in v]), "comentarios": _med([x["m"].get("comment_rate") for x in v]),
+                                           "compartidos": _med([x["m"].get("share_rate") for x in v]), "guardados": _med([x["m"].get("save_rate") for x in v])},
+                "origen_publico_medio_pct": src,
+                "curva_retencion_media": [{"s": c["t"], "pct": round(c["pct"], 1), "n": c["n"]} for c in insights.avg_curve(v)]}
+    out["por_serie"] = {k: serie_block(v) for k, v in series.items()}
+    out["seguidores_nuevos_cuenta"] = {"total": sum(x.get("new_followers") or 0 for x in data), "videos_con_dato": sum(1 for x in data if x.get("new_followers") is not None)}
+    out["cronologia"] = [{"fecha": str(x["published_at"])[:16], "serie": x["series"], "vistas": x["views"], "para_ti_pct": x.get("fyp_pct")}
+                         for x in sorted((x for x in data if x.get("published_at")), key=lambda x: x["published_at"])]
     for key in ("franja", "finde", "dur_tramo", "hook_type", "dilema_type", "open_loop"):
         g = {}
         for ok in ("views", "fyp_pct", "full_watch_pct"):
@@ -375,8 +394,11 @@ def account_stats(data):
     chron = sorted((r for r in data if r.get("published_at") and r.get("views")), key=lambda r: r["published_at"])
     if len(chron) >= 6:
         k = len(chron) // 3
-        out["tendencia_mediana_vistas"] = {"primer_tercio": _med([r["views"] for r in chron[:k]]), "tercio_medio": _med([r["views"] for r in chron[k:2 * k]]),
-                                           "ultimo_tercio": _med([r["views"] for r in chron[2 * k:]])}
+        parts = {"primer_tercio": chron[:k], "tercio_medio": chron[k:2 * k], "ultimo_tercio": chron[2 * k:]}
+        out["tendencia_por_tercios"] = {name: {"desde": str(g[0]["published_at"])[:10], "hasta": str(g[-1]["published_at"])[:10], "videos": len(g),
+                                               "mediana_vistas": _med([r["views"] for r in g]), "mediana_para_ti_pct": _med([r["m"].get("fyp_pct") for r in g]),
+                                               "series": {sr: sum(1 for r in g if r["series"] == sr) for sr in sorted({r["series"] for r in g})}}
+                                        for name, g in parts.items()}
     rank = sorted((r for r in data if r.get("views")), key=lambda r: -r["views"])
     row = lambda r: {"titulo": r["title"], "serie": r["series"], "vistas": r["views"], "para_ti_pct": r.get("fyp_pct"), "completo_pct": r["m"].get("full_watch_pct")}
     out["top5"], out["bottom5"] = [row(r) for r in rank[:5]], [row(r) for r in rank[-5:]]

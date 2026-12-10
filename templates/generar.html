@@ -3,6 +3,16 @@
 {% if not series %}<div class="card empty">Primero crea una serie.<br><br><a class="btn" href="{{ url_for('series_page') }}">Ir a Series</a></div>{% else %}
 <form class="card" method="post" data-busy="Escribiendo y puntuando… (puede tardar un minuto)">
 <label>Serie</label><select name="series_id">{% for s in series %}<option value="{{ s.id }}">{{ s.name }}{{ ' · ✓ guía' if s.has_guide }}</option>{% endfor %}</select>
+{% for sid, g in guides.items() %}<div class="gbox" data-gsid="{{ sid }}" hidden>
+<div class="gok">✓ Esta serie tiene guía <span class="sub">· {{ g.days|length }} días{% if g.at %} · {{ g.at|local }}{% endif %}</span></div>
+<details class="gall"><summary>🗺 VER GUÍA</summary>
+{% if g.rules %}<details class="grules"><summary>Reglas fijas ({{ g.rules|length }})</summary><ul>{% for r in g.rules %}<li>{{ r }}</li>{% endfor %}</ul></details>{% endif %}
+{% for d in g.days %}<details class="gd" data-dia="{{ d.dia }}"><summary><span class="gn">{{ d.dia }}</span><b>{{ d.titulo or ('Día ' ~ d.dia) }}</b>{% if d.estado %} <span class="pill {{ {'bien':'firme','mejorado':'probable','rehecho':'flojo'}.get(d.estado,'débil') }}">{{ d.estado }}</span>{% endif %}</summary>
+{% for k, v in d.campos %}{% set kl = k|lower %}
+{% if kl.startswith('dilema') %}<div class="gf dil"><span class="gl">{{ k }}</span><div class="opts">{% for o in v.split(' / ') %}<span class="opt">{{ o }}</span>{% endfor %}</div></div>
+{% else %}<div class="gf {{ 'spark' if kl.startswith('chispa') else 'word' if kl.startswith('palabra') else 'hook' if kl.startswith('engancha') else 'kid' if kl.startswith('momento') else '' }}"><span class="gl">{{ k }}</span><span class="gv">{{ v }}</span></div>{% endif %}{% endfor %}
+{% for l in d.libre %}<p class="sub">{{ l }}</p>{% endfor %}
+</details>{% endfor %}</details></div>{% endfor %}
 <label>Nº de episodio (Día / Parte, opcional)</label><input type="number" name="dia" min="1" placeholder="Ej.: 7">
 <label>Idea (opcional)</label><textarea name="idea" style="min-height:90px;font-family:inherit" placeholder="Déjalo vacío y Claude propone."></textarea>
 <label>Variantes</label><select name="n">{% for i in range(1,6) %}<option {{ 'selected' if i==st.variants|int }}>{{ i }}</option>{% endfor %}</select>

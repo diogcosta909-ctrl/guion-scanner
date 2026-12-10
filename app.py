@@ -731,10 +731,17 @@ def generar():
         gid = db.query("INSERT INTO generations(series_id, idea, variants) VALUES (%s, %s, %s) RETURNING id",
                        (sid, idea, db.json_(variants)), one=True)["id"]
         return redirect(url_for("generacion", gid=gid))
+    guides = {}
+    for r in db.query("SELECT id, name, guide, guide_review, guide_at FROM series WHERE guide <> ''"):
+        rules, days = guia.parse(r["guide"])
+        est = {d["dia"]: d.get("estado") for d in ((r["guide_review"] or {}).get("dias") or [])}
+        for d in days:
+            d["estado"] = est.get(d["dia"])
+        guides[r["id"]] = {"name": r["name"], "rules": rules, "days": days, "at": r["guide_at"]}
     history = db.query("""SELECT g.id, g.idea, g.created_at, s.name AS series,
                                  jsonb_array_length(g.variants) AS n FROM generations g
                           LEFT JOIN series s ON s.id = g.series_id ORDER BY g.created_at DESC LIMIT 10""")
-    return render_template("generar.html", series=series, st=st, history=history)
+    return render_template("generar.html", series=series, st=st, history=history, guides=guides)
 
 
 @app.get("/generar/<int:gid>")

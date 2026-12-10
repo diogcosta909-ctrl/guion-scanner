@@ -26,3 +26,9 @@ if(s.running)setTimeout(tick,3000);else location.reload()}catch(_){setTimeout(ti
 const tick=async()=>{try{const s=await (await fetch('/guia/estado')).json();
 const el=sp.querySelector('.st');if(el)el.textContent=s.running?(s.total?('Corrigiendo… '+s.done+'/'+s.total+' tandas de días'):'Leyendo la guía…'):'';
 if(s.running)setTimeout(tick,3000);else location.reload()}catch(_){setTimeout(tick,5000)}};tick()})();
+
+(function(){const sel=document.querySelector('select[name=series_id]');if(!sel)return;
+const panels=[...document.querySelectorAll('[data-gsid]')];if(!panels.length)return;const dia=document.querySelector('input[name=dia]');
+const upd=()=>{panels.forEach(p=>p.hidden=p.dataset.gsid!=sel.value)};
+const open=()=>{const p=panels.find(p=>!p.hidden);if(!p||!dia||!dia.value)return;const d=p.querySelector('details.gd[data-dia="'+dia.value+'"]');if(d){p.querySelector('details.gall').open=true;p.querySelectorAll('details.gd').forEach(x=>x.open=x===d);d.scrollIntoView({block:'nearest'})}};
+sel.addEventListener('change',()=>{upd();open()});if(dia)dia.addEventListener('input',open);upd()})();

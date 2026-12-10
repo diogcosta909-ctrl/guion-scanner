@@ -85,6 +85,31 @@ def _cut_notes(text):
     return (text[:m.start()].rstrip(), text[m.start():].strip()) if m else (text, "")
 
 
+FIELD_RE = re.compile(r"^\s*([A-Za-zÁÉÍÓÚÜÑáéíóúüñ¿][^:\n]{1,45}?)\s*:\s*(.*)$")
+TITLE_RE = re.compile(r"^[ \t>#*_\-–—•]*(?:d[ií]a|day|parte|episodio|cap[ií]tulo|cap|ep)\.?\s*\d{1,3}\s*[—–:\-.]*\s*(.*)$", re.I)
+
+
+def parse(guide):
+    """Guía en trozos para mostrarla: reglas del preámbulo y, por día, título y campos «Etiqueta: valor»."""
+    pre, days = split_days(guide)
+    rules = [l.strip() for l in pre.splitlines() if l.strip()]
+    out = []
+    for d in days:
+        lines = [l for l in d["texto"].splitlines() if l.strip()]
+        m = TITLE_RE.match(lines[0]) if lines else None
+        fields, free = [], []
+        for l in lines[1:]:
+            f = FIELD_RE.match(l)
+            if f:
+                fields.append([f.group(1).strip(), f.group(2).strip()])
+            elif fields:
+                fields[-1][1] += " " + l.strip()
+            else:
+                free.append(l.strip())
+        out.append({"dia": d["dia"], "titulo": (m.group(1).strip() if m else ""), "campos": fields, "libre": free})
+    return rules, out
+
+
 def day_block(guide, dia):
     _, days = split_days(guide)
     return next((d["texto"] for d in days if d["dia"] == dia), None)

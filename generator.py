@@ -289,7 +289,7 @@ def _winners(series_id, dia):
 
 EDIT_SYSTEM = """Un creador de vídeos cortos ha retocado a mano un guion que le escribió la IA. Recibes las líneas que cambió (antes → después).
 Saca de 1 a 4 lecciones sobre SU GUSTO que sirvan para escribir mejor los próximos guiones (qué quita, qué añade, cómo prefiere las frases, el dilema, el ritmo).
-Cada lección: una frase accionable y general, no una descripción del cambio concreto. Si los cambios son triviales, devuelve lista vacía.
+Cada lección: UNA frase corta (máximo 25 palabras), accionable y general, no una descripción del cambio concreto. Si los cambios son triviales, devuelve lista vacía.
 Responde SOLO con un JSON {"lecciones":["..."]}"""
 
 
@@ -313,7 +313,7 @@ def save_edit(series_id, generation_id, dia, original, final):
     if changes:
         try:
             res = analyzer._ask(EDIT_SYSTEM, json.dumps({"cambios": changes}, ensure_ascii=False), max_tokens=900, model=GEN_MODEL, extra=guia.NO_THINK)
-            lessons = [str(x)[:240] for x in (res.get("lecciones") or []) if str(x).strip()][:4]
+            lessons = [str(x)[:420] for x in (res.get("lecciones") or []) if str(x).strip()][:4]
         except Exception:
             lessons = []
     db.query("INSERT INTO script_edits(series_id, generation_id, dia, original, final, changes, lessons) VALUES (%s, %s, %s, %s, %s, %s, %s)",

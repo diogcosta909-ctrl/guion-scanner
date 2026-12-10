@@ -1,8 +1,7 @@
-{% extends "base.html" %}{% block body %}
+{% extends "base.html" %}{% from "_c.html" import series_field %}{% block body %}
 <h1>Nuevo episodio</h1>
 <form class="card" method="post" enctype="multipart/form-data" data-busy="Analizando…">
-<label>Serie</label><input name="series" list="sl" value="{{ form.get('series','') }}" required>
-<datalist id="sl">{% for s in series %}<option value="{{ s }}">{% endfor %}</datalist>
+<label>Serie</label>{{ series_field(series, form.get('series','')) }}
 <label>Título</label><input name="title" value="{{ form.get('title','') }}" required>
 <div class="grid"><div><label>Duración real (s) — opcional</label><input name="duration_s" inputmode="decimal" value="{{ form.get('duration_s','') }}"></div>
 <div><label>Publicado — opcional</label><input type="datetime-local" name="published_at" value="{{ form.get('published_at','') }}"></div></div>

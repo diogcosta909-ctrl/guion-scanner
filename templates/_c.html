@@ -1,1 +1,6 @@
 {% macro cover(e, cls='') -%}{% if e.has_cover %}<img class="cv {{ cls }}" loading="lazy" src="{{ url_for('cover', eid=e.id) }}" alt="">{% else %}<div class="cv ph {{ cls }}">🎬</div>{% endif %}{%- endmacro %}
+{% macro series_field(names, current='') -%}
+<select class="ssel" onchange="var i=this.parentNode.querySelector('.sin');if(this.value==='__otra'){i.value='';i.style.display='';i.focus()}else{i.value=this.value;i.style.display='none'}">
+<option value="">— Elige la serie —</option>{% for s in names %}<option value="{{ s }}" {{ 'selected' if s==current }}>{{ s }}</option>{% endfor %}<option value="__otra" {{ 'selected' if current and current not in names }}>＋ Otra serie nueva…</option></select>
+<input class="sin" name="series" value="{{ current }}" placeholder="Nombre de la serie" required style="{{ 'display:none' if current in names else '' }}">
+{%- endmacro %}

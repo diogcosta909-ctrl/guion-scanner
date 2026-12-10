@@ -11,10 +11,12 @@
 <div class="kpi"><b>{{ kpi.avg_views|num }}</b><span>vistas por vídeo</span></div>
 <div class="kpi"><b>{{ kpi.like_rate|unit(1,'%') }}</b><span>me gusta por 100 vistas</span></div>
 <div class="kpi"><b>{{ kpi.ret14|unit(0,'%') }}</b><span>retención a 14 s</span></div>
-<div class="kpi"><b>{{ kpi.full|unit(1,'%') }}</b><span>lo ven completo</span></div></div>
+<div class="kpi"><b>{{ kpi.full|unit(1,'%') }}</b><span>lo ven completo</span></div>
+<div class="kpi"><b>{{ kpi.fyp|unit(0,'%') }}</b><span>público «Para ti»{% if kpi.fyp_n %} · {{ kpi.fyp_n }} vídeos{% endif %}</span></div>
+<div class="kpi"><b>{{ kpi.revenue|unit(2,'$') }}</b><span>ganado{% if kpi.revenue_n %} · {{ kpi.revenue_n }} vídeos{% endif %}</span></div></div>
 <a class="card hl" href="{{ url_for('pendientes') }}" style="display:block;margin-top:10px"><div style="display:flex;justify-content:space-between"><b>📋 Datos completos</b><span class="sub">{{ cov.complete }} de {{ cov.total }}</span></div>
 <div class="prog"><i style="width:{{ (cov.complete / cov.total * 100) if cov.total else 0 }}%"></i></div>
-<div class="cov"><div><b>{{ cov.script }}</b>guion</div><div><b>{{ cov.avg }}</b>media vista</div><div><b>{{ cov.full }}</b>% completo</div><div><b>{{ cov.curve }}</b>curva</div></div>
+<div class="cov"><div><b>{{ cov.script }}</b>guion</div><div><b>{{ cov.avg }}</b>media vista</div><div><b>{{ cov.full }}</b>% completo</div><div><b>{{ cov.curve }}</b>curva</div><div><b>{{ cov.audience }}</b>público</div></div>
 <div class="sub" style="margin-top:8px">Toca para subir las capturas que faltan →</div></a>
 <p><a class="btn sec sm" href="{{ url_for('importar') }}">⬇ Importar de Metricool</a></p>
 <div style="margin-top:10px">
@@ -23,11 +25,15 @@
 <span class="sub">{{ kpi.last.views|num }} vistas{% if kpi.last_vs_avg is defined %} · <span class="{{ 'up' if kpi.last_vs_avg>=0 else 'dn' }}">{{ '%+.0f'|format(kpi.last_vs_avg) }}% vs media</span>{% endif %}</span></div></a>{% endif %}</div></section>
 
 <section class="sec" id="videos">
-<div class="row" style="margin-bottom:10px">{% for v,l in [('recientes','Recientes'),('vistas','Más vistos'),('interaccion','Más interacción')] %}<a class="pill" style="{{ 'color:var(--acc);border-color:var(--acc)' if v==orden }}" href="?orden={{ v }}#videos">{{ l }}</a>{% endfor %}</div>
-<div class="gal">{% for e in gallery %}<a class="tile" href="{{ url_for('episodio', eid=e.id) }}">{{ cover(e) }}<span class="bd">{{ e.views|num }}<small>{{ e.m.like_rate|unit(1,'% 👍') }}</small></span></a>{% endfor %}</div>
+<div class="row" style="margin-bottom:10px">{% for v,l in [('recientes','Recientes'),('vistas','Más vistos'),('parati','Más «Para ti»'),('interaccion','Más interacción')] %}<a class="pill" style="{{ 'color:var(--acc);border-color:var(--acc)' if v==orden }}" href="?orden={{ v }}#videos">{{ l }}</a>{% endfor %}</div>
+<div class="gal">{% for e in gallery %}<a class="tile" href="{{ url_for('episodio', eid=e.id) }}">{{ cover(e) }}<span class="bd">{{ e.views|num }}<small>{{ e.fyp_pct|unit(0,'% Para ti') if e.fyp_pct is not none else e.m.like_rate|unit(1,'% 👍') }}</small></span></a>{% endfor %}</div>
 <p><a class="btn sec sm" href="{{ url_for('episodios') }}">Ver todos →</a></p></section>
 
 <section class="sec" id="rendimiento">
+{% if fyp_bars %}<div class="card"><b>⭐ % de público «Para ti»</b><div class="sub">Lo más importante: cuanto más alto, más lo empuja TikTok a desconocidos.</div>{{ fyp_bars }}</div>{% endif %}
+{% if src_bars %}<div class="card"><b>De dónde viene el público</b><div class="sub">Media de {{ n_src }} vídeos.</div>{{ src_bars }}</div>{% endif %}
+{% if rev_bars %}<div class="card"><b>💰 Ganado por vídeo ($)</b>{{ rev_bars }}</div>{% endif %}
+{% if not fyp_bars %}<a class="card hl" href="{{ url_for('pendientes') }}" style="display:block"><b>⭐ «Para ti» y $ sin datos</b><div class="sub">Sube la captura de «Fuentes de tráfico» y de ingresos de cada vídeo →</div></a>{% endif %}
 <div class="card"><b>Vistas por vídeo, por orden de publicación</b>{{ evol }}</div>
 {% if by_series %}<div class="card"><b>Vistas por serie</b><div class="sub">Mediana de vistas (entre paréntesis, nº de vídeos).</div>{{ by_series }}</div>{% endif %}
 {% if by_hour %}<div class="card"><b>¿A qué hora funciona mejor?</b><div class="sub">Mediana de vistas según la hora de publicación (Andorra).</div>{{ by_hour }}</div>{% endif %}

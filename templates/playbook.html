@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block body %}
 <h1>Playbook</h1>
 <div class="card"><p class="sub" style="margin-top:0">Lo que se aprende de tus vídeos. Con pocos datos son hipótesis, no verdades: la confianza sube con el número de vídeos.</p>
-<div class="cov"><div><b>{{ cov.views }}</b>con vistas</div><div><b>{{ cov.script }}</b>con guion</div><div><b>{{ cov.full }}</b>con % completo</div><div><b>{{ cov.curve }}</b>con curva</div></div>
+<div class="cov"><div><b>{{ cov.views }}</b>con vistas</div><div><b>{{ cov.script }}</b>con guion</div><div><b>{{ cov.full }}</b>con % completo</div><div><b>{{ cov.curve }}</b>con curva</div><div><b>{{ cov.audience }}</b>con «Para ti»</div></div>
 <p class="sub">Con las vistas ya salen reglas de título, hora, duración y serie. Con el guion analizado, de gancho y giro. Con la curva, de retención.
 <a href="{{ url_for('pendientes') }}">Completar datos →</a></p>
 <div class="row"><form method="post" action="{{ url_for('playbook_recalcular') }}"><button class="btn sec sm">🔄 Recalcular</button></form>

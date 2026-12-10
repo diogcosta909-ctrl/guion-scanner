@@ -154,6 +154,8 @@ def panel():
     tot_likes = sum(r["likes"] or 0 for r in with_data)
     ret14 = [r["m"]["ret14"] for r in with_data if r["m"]["ret14"] is not None]
     full = [r["m"]["full_watch_pct"] for r in with_data if r["m"]["full_watch_pct"] is not None]
+    fyp = [r["fyp_pct"] for r in with_data if r["fyp_pct"] is not None]
+    revs = [r["revenue"] for r in with_data if r["revenue"] is not None]
     by_views = sorted(with_data, key=lambda r: -r["views"])
     chrono = sorted(with_data, key=lambda r: r["published_at"] or r["created_at"])
     kpi = {
@@ -162,13 +164,16 @@ def panel():
         "like_rate": tot_likes / tot_views * 100 if tot_views else None,
         "ret14": sum(ret14) / len(ret14) if ret14 else None,
         "full": sum(full) / len(full) if full else None,
+        "fyp": sum(fyp) / len(fyp) if fyp else None, "fyp_n": len(fyp),
+        "revenue": sum(revs) if revs else None, "revenue_n": len(revs),
         "best": by_views[0] if by_views else None,
         "last": chrono[-1] if chrono else None,
     }
     if kpi["last"] and kpi["avg_views"]:
         kpi["last_vs_avg"] = (kpi["last"]["views"] / kpi["avg_views"] - 1) * 100
     orden = request.args.get("orden", "recientes")
-    gallery = {"vistas": by_views, "interaccion": sorted(with_data, key=lambda r: -(r["m"]["like_rate"] or 0))}.get(orden, chrono[::-1])[:12]
+    gallery = {"vistas": by_views, "interaccion": sorted(with_data, key=lambda r: -(r["m"]["like_rate"] or 0)),
+               "parati": sorted([r for r in with_data if r["fyp_pct"] is not None], key=lambda r: -r["fyp_pct"])}.get(orden, chrono[::-1])[:12]
     evol = charts.columns([((r["published_at"] or r["created_at"]).astimezone(TZ).strftime("%d/%m"), r["views"]) for r in chrono], " vistas")
     def top_rate(key, nd, n=6):
         rows_ = sorted((r for r in with_data if r["m"].get(key) is not None), key=lambda r: -r["m"][key])[:n]
@@ -179,12 +184,17 @@ def panel():
     full_items = [(r["title"][:22], r["m"]["full_watch_pct"]) for r in with_data if r["m"]["full_watch_pct"] is not None][:10]
     rules = db.query("""SELECT text, confidence, evidence_n FROM rules WHERE active
                         ORDER BY (source = 'manual') DESC, evidence_n DESC LIMIT 4""")
+    fyp_bars = charts.bars([(r["title"][:20], r["fyp_pct"]) for r in sorted((r for r in with_data if r["fyp_pct"] is not None), key=lambda r: -r["fyp_pct"])[:8]], "%", 0)
+    src_rows = [r["sources"] for r in with_data if r["sources"]]
+    src_bars = charts.bars([(lab, sum(s.get(k) or 0 for s in src_rows) / len(src_rows)) for k, lab in insights.SOURCE_LABELS.items()
+                            if any(s.get(k) is not None for s in src_rows)], "%", 0) if src_rows else None
+    rev_bars = charts.bars([(r["title"][:20], r["revenue"]) for r in sorted((r for r in with_data if r["revenue"]), key=lambda r: -r["revenue"])[:8]], "", 2)
     by_series = charts.bars([(f"{g[:18]} ({n})", m) for g, m, n in insights.group_median(with_data, "series")[:8]], "", 0)
     by_hour = charts.bars([(f"{g.split(' ')[0]} ({n})", m) for g, m, n in insights.group_median(with_data, "franja")], "", 0)
     by_dur = charts.bars([(f"{g} ({n})", m) for g, m, n in sorted(insights.group_median(with_data, "dur_tramo"), key=lambda t: ["hasta 45 s", "45-70 s", "70-100 s", "más de 100 s"].index(t[0]))], "", 0)
     return render_template(
         "panel.html", kpi=kpi, gallery=gallery, orden=orden, evol=evol, cov=insights.coverage(data),
-        by_series=by_series, by_hour=by_hour, by_dur=by_dur,
+        by_series=by_series, by_hour=by_hour, by_dur=by_dur, fyp_bars=fyp_bars, src_bars=src_bars, rev_bars=rev_bars, n_src=len(src_rows),
         likes_bars=top_rate("like_rate", 1), comment_bars=top_rate("comment_rate", 2), share_bars=top_rate("share_rate", 2),
         avg_chart=charts.retention_chart([{"label": "Media", "points": curve}], 60) if curve else None,
         scatter=charts.scatter(pts, "momento del giro (s)", "retención a los 14 s"),
@@ -200,7 +210,7 @@ def episodios():
         data = [r for r in data if q in r["title"].lower() or q in r["script"].lower()]
     if serie:
         data = [r for r in data if r["series"] == serie]
-    keys = {"vistas": lambda r: r["views"] or -1, "completo": lambda r: r["m"]["full_watch_pct"] or -1,
+    keys = {"vistas": lambda r: r["views"] or -1, "completo": lambda r: r["m"]["full_watch_pct"] or -1, "parati": lambda r: r["fyp_pct"] or -1,
             "retencion": lambda r: r["m"]["ret14"] or -1}
     if orden in keys:
         data.sort(key=keys[orden], reverse=True)
@@ -258,7 +268,9 @@ def episodio(eid):
         if span:
             bands.append({"a": span[0], "b": span[1], "label": "lección"})
     chart = charts.retention_chart(lines, dur, markers, bands) if lines else None
-    return render_template("episodio.html", ep=ep, pred=ep.get("pred"), f=f, t=t, ai=ai, chart=chart, legend=charts.legend(lines) if lines else None,
+    src = ep.get("sources") or {}
+    src_chart = charts.bars([(lab, src[k]) for k, lab in insights.SOURCE_LABELS.items() if src.get(k) is not None], "%", 0) if src else None
+    return render_template("episodio.html", src_chart=src_chart, ep=ep, pred=ep.get("pred"), f=f, t=t, ai=ai, chart=chart, legend=charts.legend(lines) if lines else None,
                            series=_series_names())
 
 
@@ -309,11 +321,12 @@ def _insert_snapshot(eid, label, d):
             d[k] = prev.get(k)
     db.query(
         """INSERT INTO snapshots(episode_id, label, views, likes, comments, shares, saves,
-               avg_watch_s, full_watch_pct, new_followers, fyp_pct, retention, raw)
-           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+               avg_watch_s, full_watch_pct, new_followers, fyp_pct, retention, raw, revenue, sources)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
         (eid, label or "otro", d.get("views"), d.get("likes"), d.get("comments"), d.get("shares"), d.get("saves"),
          d.get("avg_watch_s"), d.get("full_watch_pct"), d.get("new_followers"), d.get("fyp_pct"),
-         db.json_(d.get("retention") or []), db.json_(d)))
+         db.json_(d.get("retention") or []), db.json_(d), d.get("revenue"),
+         db.json_(d["sources"]) if d.get("sources") else None))
     if d.get("duration_s"):
         ep = db.query("SELECT duration_s FROM episodes WHERE id = %s", (eid,), one=True)
         if ep and not ep["duration_s"]:
@@ -341,7 +354,7 @@ def analitica(eid):
     except Exception as exc:
         flash(f"No pude leer las capturas: {exc}")
         return _back(eid)
-    found = [lab for k, lab in (("views", "vistas"), ("avg_watch_s", "media vista"), ("full_watch_pct", "% completo")) if data.get(k) is not None]
+    found = [lab for k, lab in (("views", "vistas"), ("avg_watch_s", "media vista"), ("full_watch_pct", "% completo"), ("fyp_pct", "% Para ti"), ("revenue", "$")) if data.get(k) is not None]
     if data.get("retention"):
         found.append(f"curva de {len(data['retention'])} puntos")
     if not found and not any(data.get(k) is not None for k in ("likes", "comments", "shares", "saves", "new_followers", "fyp_pct")):
@@ -366,10 +379,14 @@ def manual(eid):
         if sec is not None and val is not None:
             ret.append({"t": int(round(sec)), "pct": val})
     d = {k: analyzer.to_int(f.get(k)) for k in ("views", "likes", "comments", "shares", "saves", "new_followers")}
-    d.update({k: analyzer.to_num(f.get(k)) for k in ("full_watch_pct", "fyp_pct")})
+    d.update({k: analyzer.to_num(f.get(k)) for k in ("full_watch_pct", "fyp_pct", "revenue")})
+    src = {k: analyzer.to_num(f.get("src_" + k)) for k in ("for_you", "following", "profile", "search", "sound", "other")}
+    d["sources"] = {k: v for k, v in src.items() if v is not None} or None
+    if d["fyp_pct"] is None and d["sources"] and "for_you" in d["sources"]:
+        d["fyp_pct"] = d["sources"]["for_you"]
     d.update({k: analyzer.to_seconds(f.get(k)) for k in ("avg_watch_s", "duration_s")})
     d["retention"] = sorted({p["t"]: p for p in ret}.values(), key=lambda p: p["t"])
-    if not any(v for k, v in d.items() if k != "retention") and not d["retention"]:
+    if not any(v for k, v in d.items() if k not in ("retention", "sources")) and not d["retention"] and not d["sources"]:
         flash("Rellena al menos un dato.")
         return redirect(url_for("episodio", eid=eid))
     _insert_snapshot(eid, f.get("label"), d)
@@ -398,7 +415,7 @@ def comparar():
 
 # ---------- vídeos incompletos ----------
 PEND_FILTERS = [("falta", "Falta algo"), ("guion", "Sin guion"), ("curva", "Sin curva"), ("media", "Sin media vista"),
-                ("completo", "Sin % completo"), ("hechos", "Completos")]
+                ("completo", "Sin % completo"), ("publico", "Sin «Para ti»"), ("hechos", "Completos")]
 
 
 @app.get("/pendientes")
@@ -500,7 +517,7 @@ def pendientes_lote():
         if g["ep"] is None:
             lost.append({"caption": g["caption"], "n": len(g["items"]), "views": merged.get("views")})
             continue
-        found = [lab for k, lab in (("views", "vistas"), ("avg_watch_s", "media vista"), ("full_watch_pct", "% completo")) if merged.get(k) is not None]
+        found = [lab for k, lab in (("views", "vistas"), ("avg_watch_s", "media vista"), ("full_watch_pct", "% completo"), ("fyp_pct", "% Para ti"), ("revenue", "$")) if merged.get(k) is not None]
         if merged["retention"]:
             found.append(f"curva de {len(merged['retention'])} puntos")
         if not found:

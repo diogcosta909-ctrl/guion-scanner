@@ -3,8 +3,8 @@
 <p class="row"><a class="btn sec sm" href="{{ url_for('importar') }}">⬇ Importar de Metricool</a></p>
 <div class="card"><div style="display:flex;justify-content:space-between"><b>{{ cov.complete }} de {{ cov.total }} completos</b><span class="sub">{{ ((cov.complete / cov.total * 100) if cov.total else 0)|round|int }}%</span></div>
 <div class="prog"><i style="width:{{ (cov.complete / cov.total * 100) if cov.total else 0 }}%"></i></div>
-<div class="cov"><div><b>{{ cov.script }}</b>guion</div><div><b>{{ cov.avg }}</b>media vista</div><div><b>{{ cov.full }}</b>% completo</div><div><b>{{ cov.curve }}</b>curva</div></div>
-<p class="sub" style="margin-bottom:0">Completo = guion + duración media + % que lo ve entero + curva de retención. Sube las capturas de TikTok Studio de cada vídeo (resumen y gráfico de retención) y Claude lee los datos. Van primero los más vistos.</p></div>
+<div class="cov"><div><b>{{ cov.script }}</b>guion</div><div><b>{{ cov.avg }}</b>media vista</div><div><b>{{ cov.full }}</b>% completo</div><div><b>{{ cov.curve }}</b>curva</div><div><b>{{ cov.audience }}</b>público</div></div>
+<p class="sub" style="margin-bottom:0">Completo = guion + duración media + % que lo ve entero + curva de retención + de dónde viene el público (Para ti, perfil…). Sube las capturas de TikTok Studio de cada vídeo: resumen, retención, fuentes de tráfico e ingresos si los tienes y Claude lee los datos. Van primero los más vistos.</p></div>
 <form class="card" method="post" action="{{ url_for('pendientes_lote') }}" enctype="multipart/form-data" data-busy="Leyendo capturas… (puede tardar un minuto)">
 <b>⚡ Subir muchas de golpe</b>
 <p class="sub">Elige hasta 24 capturas de varios vídeos a la vez. Claude lee el título o las vistas de cada una, las asigna a su vídeo y junta las del mismo vídeo (resumen + retención). Mejor si las haces seguidas y en orden, así las que no enseñan el título van con la anterior.</p>
@@ -13,7 +13,7 @@
 {% for e in items %}<div class="card pend" id="e{{ e.id }}">{% set link = tt(e) %}<a class="th" {% if link %}href="{{ link }}" target="_blank" rel="noopener"{% else %}href="{{ url_for('episodio', eid=e.id) }}"{% endif %}>{{ cover(e) }}</a><div>
 <h3><a {% if link %}href="{{ link }}" target="_blank" rel="noopener"{% else %}href="{{ url_for('episodio', eid=e.id) }}"{% endif %}>{{ e.title }}</a></h3>
 <span class="sub">{{ e.views|unit(0,'vistas') }} · {{ e.series }}{% if link %} · ▶ abre TikTok · <a href="{{ url_for('episodio', eid=e.id) }}">ficha</a>{% endif %}</span>
-<div class="chk4">{% for k,l in [('guion','guion'),('media','media vista'),('completo','% completo'),('curva','curva')] %}<span class="pill {{ 'no' if k in e.miss else 'ok' }}">{{ '✗' if k in e.miss else '✓' }} {{ l }}{% if k=='curva' and e.n_points>=3 %} ({{ e.n_points }} pts){% endif %}</span>{% endfor %}</div>
+<div class="chk4">{% for k,l in [('guion','guion'),('media','media vista'),('completo','% completo'),('curva','curva'),('publico','público «Para ti»')] %}<span class="pill {{ 'no' if k in e.miss else 'ok' }}">{{ '✗' if k in e.miss else '✓' }} {{ l }}{% if k=='curva' and e.n_points>=3 %} ({{ e.n_points }} pts){% endif %}</span>{% endfor %}<span class="pill">{{ ('$ ' ~ '%.2f'|format(e.revenue)) if e.revenue is not none else '$ —' }}</span></div>
 {% if 'guion' in e.miss %}<a class="btn sec sm" href="{{ url_for('episodio', eid=e.id) }}#editar">✍ Pegar guion</a>{% endif %}
 {% if e.miss != ['guion'] %}<form method="post" action="{{ url_for('analitica', eid=e.id) }}" enctype="multipart/form-data" data-busy="Leyendo…">
 <input type="hidden" name="next" value="pendientes"><input type="hidden" name="f" value="{{ f }}"><input type="hidden" name="label" value="captura">

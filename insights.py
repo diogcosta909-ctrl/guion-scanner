@@ -22,6 +22,8 @@ CAT_FEATURES = {
 }
 OUTCOMES = {
     "views": "vistas",
+    "fyp_pct": "% de público «Para ti»",
+    "rpm": "$ por 1000 vistas",
     "like_rate": "me gusta por 100 vistas",
     "share_rate": "compartidos por 100 vistas",
     "ret14": "retención a los 14 s",
@@ -37,19 +39,24 @@ ROWS_SQL = """
 SELECT e.id, e.title, e.tiktok_id, e.script, e.pred, (e.cover IS NOT NULL) AS has_cover, e.duration_s AS ep_duration, e.features, e.created_at, e.published_at,
        s.name AS series, s.id AS series_id,
        sn.views, sn.likes, sn.comments, sn.shares, sn.saves,
-       COALESCE(sn.avg_watch_s, sr.avg_watch_s) AS avg_watch_s,
-       COALESCE(sn.full_watch_pct, sr.full_watch_pct) AS full_watch_pct,
-       COALESCE(sn.new_followers, sr.new_followers) AS new_followers,
-       COALESCE(sn.fyp_pct, sr.fyp_pct) AS fyp_pct,
-       COALESCE(sr.retention, sn.retention) AS retention, sn.label AS snap_label, sn.taken_at
+       sr.avg_watch_s, sr.full_watch_pct, sr.new_followers, sr.revenue, sr.sources,
+       COALESCE(sr.fyp_pct, (sr.sources ->> 'for_you')::real) AS fyp_pct,
+       COALESCE(sr.retention, '[]'::jsonb) AS retention, sn.label AS snap_label, sn.taken_at
 FROM episodes e
 JOIN series s ON s.id = e.series_id
 LEFT JOIN LATERAL (SELECT * FROM snapshots WHERE episode_id = e.id ORDER BY taken_at DESC LIMIT 1) sn ON true
-LEFT JOIN LATERAL (SELECT avg_watch_s, full_watch_pct, new_followers, fyp_pct, retention FROM snapshots
-                   WHERE episode_id = e.id AND (full_watch_pct IS NOT NULL OR avg_watch_s IS NOT NULL
-                         OR jsonb_array_length(COALESCE(retention, '[]'::jsonb)) > 0)
-                   ORDER BY taken_at DESC LIMIT 1) sr ON true
+LEFT JOIN LATERAL (SELECT
+    (array_agg(avg_watch_s ORDER BY taken_at DESC) FILTER (WHERE avg_watch_s IS NOT NULL))[1] AS avg_watch_s,
+    (array_agg(full_watch_pct ORDER BY taken_at DESC) FILTER (WHERE full_watch_pct IS NOT NULL))[1] AS full_watch_pct,
+    (array_agg(new_followers ORDER BY taken_at DESC) FILTER (WHERE new_followers IS NOT NULL))[1] AS new_followers,
+    (array_agg(fyp_pct ORDER BY taken_at DESC) FILTER (WHERE fyp_pct IS NOT NULL))[1] AS fyp_pct,
+    (array_agg(revenue ORDER BY taken_at DESC) FILTER (WHERE revenue IS NOT NULL))[1] AS revenue,
+    (array_agg(sources ORDER BY taken_at DESC) FILTER (WHERE sources IS NOT NULL))[1] AS sources,
+    (array_agg(retention ORDER BY taken_at DESC) FILTER (WHERE jsonb_array_length(COALESCE(retention, '[]'::jsonb)) > 0))[1] AS retention
+  FROM snapshots WHERE episode_id = e.id) sr ON true
 """
+
+SOURCE_LABELS = {"for_you": "Para ti", "following": "Siguiendo", "profile": "Perfil", "search": "Buscar", "sound": "Sonido", "other": "Otros"}
 
 
 def ret_at(points, t):
@@ -67,6 +74,9 @@ def metrics(row):
     m = {"views": row.get("views"), "ret14": ret_at(row.get("retention"), 14),
          "ret27": ret_at(row.get("retention"), 27), "full_watch_pct": row.get("full_watch_pct")}
     dur = row.get("ep_duration") or (row.get("features") or {}).get("duration_s")
+    m["fyp_pct"] = row.get("fyp_pct")
+    m["revenue"] = row.get("revenue")
+    m["rpm"] = row["revenue"] / row["views"] * 1000 if row.get("revenue") is not None and row.get("views") else None
     m["avg_watch_pct"] = row["avg_watch_s"] / dur * 100 if row.get("avg_watch_s") and dur else None
     v = row.get("views")
     for key, src in (("like_rate", "likes"), ("comment_rate", "comments"), ("save_rate", "saves"), ("share_rate", "shares")):
@@ -199,13 +209,14 @@ def best_worst(data):
 
 def coverage(data):
     """Qué le falta a cada vídeo: guion, media vista, % completo y curva de retención."""
-    out = {"total": len(data), "script": 0, "avg": 0, "full": 0, "curve": 0, "complete": 0}
+    out = {"total": len(data), "script": 0, "avg": 0, "full": 0, "curve": 0, "audience": 0, "complete": 0}
     for r in data:
         miss = missing(r)
         out["script"] += "guion" not in miss
         out["avg"] += "media" not in miss
         out["full"] += "completo" not in miss
         out["curve"] += "curva" not in miss
+        out["audience"] += "publico" not in miss
         out["complete"] += not miss
     return out
 
@@ -220,6 +231,8 @@ def missing(r):
         miss.append("completo")
     if len(r.get("retention") or []) < 3:
         miss.append("curva")
+    if r.get("fyp_pct") is None:
+        miss.append("publico")
     return miss
 
 

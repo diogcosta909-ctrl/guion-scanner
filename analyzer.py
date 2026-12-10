@@ -171,6 +171,8 @@ Responde SOLO con un JSON con estas claves. Pon null en lo que no se vea con cla
 - retention: lista de {"t": segundo, "pct": porcentaje}. Incluye CADA punto con etiqueta (por ejemplo "0:14 53%" -> {"t":14,"pct":53}).
   Si hay un gráfico de retención sin todas las etiquetas, lee la curva con los ejes cada 2 segundos aproximadamente (porcentaje entero) y empieza en t=0. Lista vacía si no hay gráfico.
   Si hay varias capturas, une los puntos sin repetir segundos.
+- sources: porcentajes de "Fuentes de tráfico" / origen del público, como {"for_you": %, "following": %, "profile": %, "search": %, "sound": %, "other": %} (Para ti, Siguiendo, Perfil personal, Buscar, Sonido, Otros). Pon null en las que no aparezcan; null entero si no hay esa pantalla
+- revenue: dinero ganado por el vídeo (recompensas / ingresos estimados) como número, sin símbolo; null si no aparece
 - caption: el título o descripción del vídeo tal como se lee en la captura (null si no aparece)
 - published: la fecha de publicación si se ve (texto tal cual), si no null"""
 
@@ -202,6 +204,12 @@ def extract_analytics(images):
         if t is not None and pct is not None:
             ret.append({"t": t, "pct": pct})
     data["retention"] = sorted({p["t"]: p for p in ret}.values(), key=lambda p: p["t"])
+    src = raw.get("sources") if isinstance(raw.get("sources"), dict) else {}
+    src = {k: to_num(src.get(k)) for k in ("for_you", "following", "profile", "search", "sound", "other")}
+    data["sources"] = {k: v for k, v in src.items() if v is not None} or None
+    if data["sources"] and data["sources"].get("for_you") is not None and data.get("fyp_pct") is None:
+        data["fyp_pct"] = data["sources"]["for_you"]
+    data["revenue"] = to_num(raw.get("revenue"))
     data["caption"] = str(raw.get("caption") or "").strip() or None
     data["published"] = str(raw.get("published") or "").strip() or None
     return data

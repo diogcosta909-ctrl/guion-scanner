@@ -9,7 +9,10 @@
 <div class="kpi"><b>{{ ep.likes|num }}</b><span>me gusta</span></div>
 <div class="kpi"><b>{{ ep.comments|num }}</b><span>comentarios</span></div>
 <div class="kpi"><b>{{ ep.saves|num }}</b><span>guardados</span></div>
-<div class="kpi"><b>{{ ep.shares|num }}</b><span>compartidos</span></div></div>
+<div class="kpi"><b>{{ ep.shares|num }}</b><span>compartidos</span></div>
+<div class="kpi"><b>{{ ep.fyp_pct|unit(0,'%') }}</b><span>público «Para ti»</span></div>
+<div class="kpi"><b>{{ ep.revenue|unit(2,'$') }}</b><span>ganado</span></div></div>
+{% if src_chart %}<div class="card"><h2>De dónde viene el público</h2>{{ src_chart }}<div class="sub">Cuanto más alto el «Para ti», más viral: TikTok lo está empujando a desconocidos.</div></div>{% endif %}
 {% if chart %}<div class="card"><h2>Curva de retención</h2>{{ chart }}{{ legend }}</div>{% endif %}
 <div class="card"><h2>Estructura del guion</h2>
 <div class="grid g4">
@@ -36,7 +39,7 @@
 <p><button class="btn">Leer con Claude</button></p></form></details>
 <details><summary>✍ Introducir a mano</summary>
 <form method="post" action="{{ url_for('manual', eid=ep.id) }}">
-<div class="grid g3">{% for k,l in [('views','Vistas'),('likes','Me gusta'),('comments','Comentarios'),('shares','Compartidos'),('saves','Guardados'),('new_followers','Seguidores'),('full_watch_pct','% completo'),('avg_watch_s','Media vista (s)'),('fyp_pct','% Para ti')] %}
+<div class="grid g3">{% for k,l in [('views','Vistas'),('likes','Me gusta'),('comments','Comentarios'),('shares','Compartidos'),('saves','Guardados'),('new_followers','Seguidores'),('full_watch_pct','% completo'),('avg_watch_s','Media vista (s)'),('revenue','$ ganado'),('src_for_you','% Para ti'),('src_following','% Siguiendo'),('src_profile','% Perfil'),('src_search','% Buscar'),('src_sound','% Sonido'),('src_other','% Otros')] %}
 <div><label>{{ l }}</label><input name="{{ k }}" inputmode="decimal"></div>{% endfor %}</div>
 <label>Retención: segundo=porcentaje, separados por comas (ej. 1=93, 14=53, 27=40)</label><input name="retention" placeholder="1=93, 14=53">
 <label>Momento</label><select name="label"><option>24h</option><option>72h</option><option>otro</option></select>

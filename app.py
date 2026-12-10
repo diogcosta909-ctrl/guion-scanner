@@ -3,6 +3,7 @@ import os
 from zoneinfo import ZoneInfo
 
 from flask import Flask, Response, flash, redirect, render_template, request, url_for
+from jinja2 import Undefined
 from werkzeug.exceptions import HTTPException
 
 import analyzer
@@ -23,11 +24,20 @@ def local(dt):
     return dt.astimezone(TZ).strftime("%d/%m %H:%M") if dt else "—"
 
 
+def _missing(v):
+    return v is None or isinstance(v, Undefined)
+
+
 @app.template_filter("num")
 def num(v, nd=0):
-    if v is None:
+    if _missing(v):
         return "—"
     return f"{v:,.{nd}f}".replace(",", ".") if nd == 0 else f"{v:.{nd}f}"
+
+
+@app.template_filter("unit")
+def unit(v, nd=0, suffix=""):
+    return "—" if _missing(v) else f"{num(v, nd)} {suffix}".strip()
 
 
 @app.before_request

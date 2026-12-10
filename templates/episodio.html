@@ -9,10 +9,10 @@
     <div><small>Líneas</small>{{ f.n_lines|num }}</div>
     <div><small>Palabras</small>{{ f.n_words|num }}</div>
     <div><small>Gancho</small>{{ ai.hook_type or '—' }}</div>
-    <div><small>Giro en</small>{{ t.reveal_t|num(0) }}{% if t.reveal_t is not none %} s{% endif %}</div>
-    <div><small>Lección</small>{{ t.lesson_s|num(0) }}{% if t.lesson_s is not none %} s{% endif %}</div>
-    <div><small>Gags</small>{{ t.gag_s|num(0) }}{% if t.gag_s is not none %} s{% endif %}</div>
-    <div><small>Dilema en</small>{{ t.dilema_t|num(0) }}{% if t.dilema_t is not none %} s{% endif %}</div>
+    <div><small>Giro en</small>{{ t.reveal_t|unit(0, 's') }}</div>
+    <div><small>Lección</small>{{ t.lesson_s|unit(0, 's') }}</div>
+    <div><small>Gags</small>{{ t.gag_s|unit(0, 's') }}</div>
+    <div><small>Dilema en</small>{{ t.dilema_t|unit(0, 's') }}</div>
     <div><small>Dilema</small>{{ ai.dilema_type or '—' }}</div>
   </div>
   {% if ai.notes %}<p class="mut">{{ ai.notes }}</p>{% endif %}

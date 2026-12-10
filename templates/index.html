@@ -10,11 +10,11 @@
   <div class="mut">{{ e.series }} · {{ e.created_at|local }}</div>
   <div class="grid">
     <div><small>Duración</small>{{ e.features.duration_s|num(0) }} s{% if e.features.duration_source == 'estimada' %}*{% endif %}</div>
-    <div><small>Giro en</small>{{ (e.features.timing or {}).reveal_t|num(0) }}{% if (e.features.timing or {}).reveal_t is not none %} s{% endif %}</div>
+    <div><small>Giro en</small>{{ (e.features.timing or {}).reveal_t|unit(0, 's') }}</div>
     <div><small>Líneas</small>{{ e.features.n_lines|num }}</div>
     <div><small>Vistas</small>{{ e.views|num }}</div>
-    <div><small>Prom. visto</small>{{ e.avg_watch_s|num(1) }}{% if e.avg_watch_s is not none %} s{% endif %}</div>
-    <div><small>Completo</small>{{ e.full_watch_pct|num(1) }}{% if e.full_watch_pct is not none %} %{% endif %}</div>
+    <div><small>Prom. visto</small>{{ e.avg_watch_s|unit(1, 's') }}</div>
+    <div><small>Completo</small>{{ e.full_watch_pct|unit(1, '%') }}</div>
   </div>
 </div>
 </a>

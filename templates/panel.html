@@ -2,6 +2,7 @@
 {% if not kpi.episodes %}
 <h1>Panel</h1><div class="card empty">Aún no hay episodios.<br><br><a class="btn" href="{{ url_for('importar') }}">Importar de Metricool</a> <a class="btn sec" href="{{ url_for('nuevo') }}">Añadir uno</a></div>
 {% else %}
+{% for a in fatiga %}<div class="flash">⚠️ Fatiga · {{ a.text }}</div>{% endfor %}
 <nav class="chips" data-tabs><a href="#resumen" class="on">Resumen</a><a href="#videos">Vídeos</a><a href="#rendimiento">Rendimiento</a><a href="#retencion">Retención</a><a href="#aprendizaje">Aprendizaje</a></nav>
 
 <section class="sec on" id="resumen">

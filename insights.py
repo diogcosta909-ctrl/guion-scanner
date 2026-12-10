@@ -40,7 +40,7 @@ OUTCOMES = {
 CHECKPOINTS = [1, 5, 10, 14, 20, 27, 35, 43, 55]
 
 ROWS_SQL = """
-SELECT e.id, e.title, e.tiktok_id, e.study, e.study_sig, e.script, e.pred, (e.cover IS NOT NULL) AS has_cover, e.duration_s AS ep_duration, e.features, e.created_at, e.published_at,
+SELECT e.id, e.title, e.tiktok_id, e.frame0, e.exp, e.pub, e.study, e.study_sig, e.script, e.pred, (e.cover IS NOT NULL) AS has_cover, e.duration_s AS ep_duration, e.features, e.created_at, e.published_at,
        s.name AS series, s.id AS series_id,
        sn.views, sn.likes, sn.comments, sn.shares, sn.saves,
        sr.avg_watch_s, sr.full_watch_pct, sr.new_followers, sr.revenue, sr.sources,
@@ -75,7 +75,7 @@ def ret_at(points, t):
 
 
 def metrics(row):
-    m = {"views": row.get("views"), "ret14": ret_at(row.get("retention"), 14),
+    m = {"views": row.get("views"), "ret5": ret_at(row.get("retention"), 5), "ret14": ret_at(row.get("retention"), 14),
          "ret27": ret_at(row.get("retention"), 27), "full_watch_pct": row.get("full_watch_pct")}
     dur = row.get("ep_duration") or (row.get("features") or {}).get("duration_s")
     m["fyp_pct"] = row.get("fyp_pct")

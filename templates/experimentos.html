@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% block body %}
+<p class="sub"><a href="{{ url_for('generar') }}">← Generar</a></p><h1>🧪 Experimentos A/B</h1>
+<p class="sub">Una sola variable cada vez. Al generar, el scanner alterna la opción A y la B, etiqueta el episodio y compara los resultados reales. Es la forma de saber qué causa qué.</p>
+<form class="card" method="post"><h2>Nuevo experimento</h2>
+<label>Qué se prueba</label><input type="text" name="name" maxlength="80" placeholder="Ej.: Gancho con pregunta o con afirmación" required>
+<label>Opción A</label><textarea name="a" rows="2" placeholder="Ej.: L01 es una pregunta directa a la madre" required></textarea>
+<label>Opción B</label><textarea name="b" rows="2" placeholder="Ej.: L01 es una afirmación que duele, sin pregunta" required></textarea>
+<label>Qué se mide</label><select name="metric">{% for k,l in metrics.items() %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select>
+<p class="sub">Al crear uno nuevo se cierra el anterior. Ideas: gancho pregunta/afirmación · dilema en 1.ª persona/pregunta · truco antes/después del segundo 20 · cierre con frase de papá/de Mateo.</p>
+<button class="btn" type="submit">Activar experimento</button></form>
+{% for e in exps %}<div class="card"><h2>{{ e.name }} {% if e.active %}<span class="pill firme">activo</span>{% else %}<span class="pill débil">cerrado</span>{% endif %}</h2>
+<p class="sub">Se mide: {{ metrics[e.metric] }}</p>
+<table><tr><th></th><th>Opción</th><th>Vídeos</th><th>Con datos</th><th>Mediana</th></tr>
+{% for arm in ['a','b'] %}<tr><td><b>{{ arm|upper }}</b></td><td>{{ e[arm] }}</td><td>{{ e.res[arm].n }}</td><td>{{ e.res[arm].n_data }}</td><td>{{ e.res[arm].median|num(1) if e.res[arm].median is not none else '—' }}</td></tr>{% endfor %}</table>
+<p>{{ e.res.verdict }}</p>
+{% if e.active %}<form method="post" action="{{ url_for('experimento_cerrar', xid=e.id) }}"><button class="btn sec sm">Cerrar experimento</button></form>{% endif %}</div>
+{% else %}<div class="card empty">Aún no hay experimentos.</div>{% endfor %}{% endblock %}

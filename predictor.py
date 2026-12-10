@@ -5,7 +5,7 @@ import numpy as np
 import insights
 
 MIN_N = 10
-TARGETS = {"ret14": "retención a los 14 s (%)", "full_watch_pct": "% que lo ve completo"}
+TARGETS = {"ret5": "retención a los 5 s (%)", "ret14": "retención a los 14 s (%)", "full_watch_pct": "% que lo ve completo"}
 COLS = ["reveal_t", "lesson_s", "gag_s", "duration_s", "n_words", "hook_fuerte", "open_loop", "dilema"]
 
 

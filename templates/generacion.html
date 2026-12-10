@@ -4,11 +4,18 @@
 {% elif g.state != 'done' %}<div class="card"><b>No pude generar los guiones</b><div class="sub">{{ g.error if g.state == 'error' else 'El servidor se reinició mientras escribía.' }}</div><p><a class="btn sm" href="{{ url_for('generar') }}">Volver a intentarlo</a></p></div>{% endif %}
 {% for v in g.variants %}<div class="card"><div class="row" style="justify-content:space-between"><div><b>{{ v.title }}</b><div class="sub">{{ v.why }}</div>{% if v.conflicto %}<div class="sub">⚔️ Conflicto: {{ v.conflicto }}</div>{% endif %}{% if v.revisiones %}<div class="sub">✍️ Revisado por la IA {{ v.revisiones }} {{ 'vez' if v.revisiones==1 else 'veces' }}</div>{% endif %}</div><div class="score {{ 'ok' if v.score>=80 else 'no' if v.score<50 }}">{{ v.score }}</div></div>
 <table style="margin:8px 0">{% for c in v.checks %}<tr><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else '✗' }}</td><td>{{ c.label }}</td><td class="sub">{{ c.value }}</td></tr>{% endfor %}</table>
+{% if g.exp %}<p class="sub">🧪 Experimento «{{ g.exp.name }}», opción {{ g.exp.arm|upper }}: {{ g.exp.texto }}</p>{% endif %}
+{% if v.pred and v.pred.ret5 %}<p class="sub">Predicción retención 5 s (gancho): <b>{{ v.pred.ret5.value|num }}%</b> (± {{ v.pred.ret5.err|num }}, {{ v.pred.ret5.n }} episodios) · <a href="{{ url_for('precision') }}">¿acierta?</a></p>{% endif %}
 {% if v.pred and v.pred.ret14 %}<p class="sub">Predicción retención 14 s: <b>{{ v.pred.ret14.value|num }}%</b> (± {{ v.pred.ret14.err|num }}, {{ v.pred.ret14.n }} episodios)</p>{% else %}<p class="sub">Predictor aún sin datos suficientes: la nota es solo el checklist.</p>{% endif %}
 {% if v.pendiente %}<ul class="pts bad">{% for p in v.pendiente %}<li>{{ p }}</li>{% endfor %}</ul>{% endif %}
 {% if v.cambios %}<details style="margin:6px 0"><summary class="sub">Qué ha corregido la IA</summary><ul class="pts note">{% for c in v.cambios %}<li>{{ c }}</li>{% endfor %}</ul></details>{% endif %}
 {% if v.note %}<div class="sub">{{ v.note }}</div>{% endif %}
 <pre id="v{{ loop.index }}">{{ v.text }}</pre>
+{% if v.kit and v.kit.bloque %}<details style="margin-top:10px" open><summary><b>📣 Publicación</b> <span class="sub">· título, encuesta y comentario fijo</span></summary>
+<pre id="k{{ loop.index }}">{{ v.kit.bloque }}</pre><button class="btn sec sm" data-copy="k{{ loop.index }}">Copiar título y encuesta</button>
+<pre id="c{{ loop.index }}" style="margin-top:8px">{{ v.kit.comentario }}</pre><button class="btn sec sm" data-copy="c{{ loop.index }}">Copiar comentario fijo</button>
+{% if v.kit.fotograma_0 %}<p class="sub" style="margin-top:8px">🎬 Fotograma 0: {{ v.kit.fotograma_0 }}</p>{% endif %}
+{% for a in v.kit.avisos %}<p class="sub no">⚠ {{ a }}</p>{% endfor %}</details>{% endif %}
 <div class="row" style="margin-top:10px"><button class="btn sm" data-copy="v{{ loop.index }}">Copiar</button>
 <form method="post" action="{{ url_for('generacion_guardar', gid=g.id, idx=loop.index0) }}"><button class="btn sec sm">Guardar como episodio</button></form></div>
 <details style="margin-top:10px"><summary><b>✍️ Guion personalizado</b> <span class="sub">· pega tu versión final</span></summary>

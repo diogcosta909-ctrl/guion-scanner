@@ -15,6 +15,7 @@ from jinja2 import Undefined
 from werkzeug.exceptions import HTTPException
 
 import analyzer
+import brain
 import charts
 import db
 import generator
@@ -217,7 +218,7 @@ def panel():
     by_hour = charts.bars([(f"{g.split(' ')[0]} ({n})", m) for g, m, n in insights.group_median(with_data, "franja")], "", 0)
     by_dur = charts.bars([(f"{g} ({n})", m) for g, m, n in sorted(insights.group_median(with_data, "dur_tramo"), key=lambda t: ["hasta 45 s", "45-70 s", "70-100 s", "más de 100 s"].index(t[0]))], "", 0)
     return render_template(
-        "panel.html", summary=summary, kpi=kpi, gallery=gallery, orden=orden, evol=evol, cov=insights.coverage(data),
+        "panel.html", fatiga=brain.fatigue(data), summary=summary, kpi=kpi, gallery=gallery, orden=orden, evol=evol, cov=insights.coverage(data),
         by_series=by_series, by_hour=by_hour, by_dur=by_dur, fyp_bars=fyp_bars, src_bars=src_bars, rev_bars=rev_bars, n_src=len(src_rows),
         likes_bars=top_rate("like_rate", 1), comment_bars=top_rate("comment_rate", 2), share_bars=top_rate("share_rate", 2),
         avg_chart=charts.retention_chart([{"label": "Media", "points": curve}], 60) if curve else None,
@@ -304,7 +305,11 @@ def episodio(eid):
     src = ep.get("sources") or {}
     src_chart = charts.bars(sorted(((("⭐ " if k == "for_you" else "") + lab, src[k]) for k, lab in insights.SOURCE_LABELS.items() if src.get(k) is not None),
                                    key=lambda t: -t[1]), "%", 0) if src else None
-    return render_template("episodio.html", src_chart=src_chart, ep=ep, pred=ep.get("pred"), f=f, t=t, ai=ai, chart=chart, legend=charts.legend(lines) if lines else None,
+    try:
+        aut = brain.autopsy(ep)
+    except Exception:
+        aut = None
+    return render_template("episodio.html", aut=aut, src_chart=src_chart, ep=ep, pred=ep.get("pred"), f=f, t=t, ai=ai, chart=chart, legend=charts.legend(lines) if lines else None,
                            series=_series_names(), ep_missing=insights.missing(next((r for r in insights.rows() if r["id"] == eid), {})), sc=study.counts())
 
 
@@ -403,6 +408,47 @@ def analitica(eid):
 
 
 RET_RE = re.compile(r"(\d+(?::\d{1,2})?)\s*[=\s]\s*(\d+(?:[.,]\d+)?)\s*%?")
+
+
+@app.post("/e/<int:eid>/fotograma")
+def fotograma(eid):
+    f = request.files.get("imagen")
+    if not f or not f.filename:
+        flash("Sube una captura del primer fotograma del vídeo.")
+        return _back(eid)
+    try:
+        res = brain.analyze_frame(f.read())
+    except Exception as exc:
+        flash(f"No pude analizar el fotograma: {exc}")
+        return _back(eid)
+    db.query("UPDATE episodes SET frame0 = %s WHERE id = %s", (db.json_(res), eid))
+    flash(f"Fotograma 0 analizado: nota {res['nota']}/10.")
+    return _back(eid)
+
+
+@app.route("/experimentos", methods=["GET", "POST"])
+def experimentos():
+    if request.method == "POST":
+        f = request.form
+        name, a, b = f.get("name", "").strip(), f.get("a", "").strip(), f.get("b", "").strip()
+        if not (name and a and b):
+            flash("Pon nombre, opción A y opción B.")
+            return redirect(url_for("experimentos"))
+        db.query("UPDATE experiments SET active = false WHERE active")
+        db.query("INSERT INTO experiments(name, a, b, metric) VALUES (%s, %s, %s, %s)",
+                 (name, a, b, f.get("metric") if f.get("metric") in brain.EXP_METRICS else "ret5"))
+        flash("Experimento activo. Márcalo al generar: el scanner alterna A y B.")
+        return redirect(url_for("experimentos"))
+    exps = db.query("SELECT * FROM experiments ORDER BY active DESC, id DESC")
+    for e in exps:
+        e["res"] = brain.experiment_results(e)
+    return render_template("experimentos.html", exps=exps, metrics=brain.EXP_METRICS)
+
+
+@app.post("/experimentos/<int:xid>/cerrar")
+def experimento_cerrar(xid):
+    db.query("UPDATE experiments SET active = false WHERE id = %s", (xid,))
+    return redirect(url_for("experimentos"))
 
 
 @app.post("/e/<int:eid>/manual")
@@ -734,8 +780,12 @@ def generar():
             w = (db.query("SELECT guide_winners FROM series WHERE id = %s", (sid,), one=True) or {}).get("guide_winners") or {}
             w[str(dia_n - 1)] = gan
             db.query("UPDATE series SET guide_winners = %s WHERE id = %s", (db.json_(w), sid))
-        gid = db.query("INSERT INTO generations(series_id, idea, variants, status) VALUES (%s, %s, '[]', 'running') RETURNING id",
-                       (sid, idea), one=True)["id"]
+        exp = brain.active_experiment() if request.form.get("usar_exp") else None
+        if exp:
+            arm = brain.next_arm(exp)
+            st = {**st, "exp": {k: exp[k] for k in ("id", "name", "a", "b")}, "exp_arm": arm}
+        gid = db.query("INSERT INTO generations(series_id, idea, variants, status, exp) VALUES (%s, %s, '[]', 'running', %s) RETURNING id",
+                       (sid, idea, db.json_({"id": exp["id"], "arm": arm, "name": exp["name"], "texto": exp[arm]}) if exp else None), one=True)["id"]
         threading.Thread(target=_generar_bg, args=(gid, sid, idea, n, st, None if suelto else request.form.get("dia", type=int)), daemon=True).start()
         return redirect(url_for("generacion", gid=gid))
     guides = {}
@@ -750,7 +800,9 @@ def generar():
     history = db.query("""SELECT g.id, g.idea, g.created_at, s.name AS series,
                                  jsonb_array_length(g.variants) AS n FROM generations g
                           LEFT JOIN series s ON s.id = g.series_id ORDER BY g.created_at DESC LIMIT 10""")
-    return render_template("generar.html", series=series, st=st, history=history, guides=guides)
+    exp = brain.active_experiment()
+    exp_next = (brain.next_arm(exp), ) if exp else None
+    return render_template("generar.html", exp=exp, exp_arm=exp_next[0] if exp else None, series=series, st=st, history=history, guides=guides)
 
 
 def _generar_bg(gid, sid, idea, n, st, dia):
@@ -789,7 +841,7 @@ def generacion(gid):
 
 @app.post("/generar/<int:gid>/<int:idx>/final")
 def generacion_final(gid, idx):
-    g = db.query("SELECT series_id, idea, variants FROM generations WHERE id = %s", (gid,), one=True)
+    g = db.query("SELECT series_id, idea, variants, exp FROM generations WHERE id = %s", (gid,), one=True)
     if not g or idx >= len(g["variants"]) or not g["series_id"]:
         return "No existe esa variante", 404
     final = request.form.get("final", "").strip()
@@ -802,21 +854,23 @@ def generacion_final(gid, idx):
     changes, lessons = generator.save_edit(g["series_id"], gid, int(m.group(1)) if m else None, generator.assemble(v), final)
     sc = generator.score_variant(body, db.get_settings())
     pred = {"score": sc.get("score"), "model": v.get("pred") or {}}
-    row = db.query("INSERT INTO episodes(series_id, title, script, features, pred) VALUES (%s, %s, %s, %s, %s) RETURNING id",
-                   (g["series_id"], v["title"], body, db.json_(sc.get("features") or {}), db.json_(pred)), one=True)
+    row = db.query("INSERT INTO episodes(series_id, title, script, features, pred, exp, pub) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
+                   (g["series_id"], v["title"], body, db.json_(sc.get("features") or {}), db.json_(pred),
+                    db.json_(g["exp"]) if g.get("exp") else None, db.json_(v["kit"]) if v.get("kit") else None), one=True)
     flash(f"Guion personalizado guardado: {len(changes)} cambios detectados" + (". Aprendido: " + " · ".join(lessons) if lessons else "."))
     return redirect(url_for("episodio", eid=row["id"]))
 
 
 @app.post("/generar/<int:gid>/<int:idx>/guardar")
 def generacion_guardar(gid, idx):
-    g = db.query("SELECT series_id, variants FROM generations WHERE id = %s", (gid,), one=True)
+    g = db.query("SELECT series_id, variants, exp FROM generations WHERE id = %s", (gid,), one=True)
     if not g or idx >= len(g["variants"]) or not g["series_id"]:
         return "No existe esa variante", 404
     v = g["variants"][idx]
     pred = {"score": v.get("score"), "model": v.get("pred") or {}}
-    row = db.query("INSERT INTO episodes(series_id, title, script, features, pred) VALUES (%s, %s, %s, %s, %s) RETURNING id",
-                   (g["series_id"], v["title"], v["script"], db.json_(v.get("features") or {}), db.json_(pred)), one=True)
+    row = db.query("INSERT INTO episodes(series_id, title, script, features, pred, exp, pub) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
+                   (g["series_id"], v["title"], v["script"], db.json_(v.get("features") or {}), db.json_(pred),
+                    db.json_(g["exp"]) if g.get("exp") else None, db.json_(v["kit"]) if v.get("kit") else None), one=True)
     return redirect(url_for("episodio", eid=row["id"]))
 
 

@@ -7,6 +7,7 @@ import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
 import analyzer
+import brain
 import db
 import guia
 import insights
@@ -121,6 +122,13 @@ def build_prompt(series_id, idea, n, st, dia=None):
     parts.extend(edit_parts(series_id))
     parts.append(HOOK_RULE)
     parts.extend(hook_bank())
+    for fn in (brain.autopsy_parts, brain.piece_bank, brain.frame_parts, lambda: brain.fatigue_parts(series_id)):
+        try:
+            parts.extend(fn())
+        except Exception:
+            pass
+    if st.get("exp"):
+        parts.append(brain.experiment_part(st["exp"], st["exp_arm"]))
     wps = analyzer.WPS_DEFAULT
     parts.append(f"OBJETIVO: el vídeo debe durar MÍNIMO {lo} s y MÁXIMO {hi} s, sin excepciones (se calcula a {wps} palabras por segundo: "
                  f"suma de TODAS las líneas L entre {int(lo * wps + .999)} y {int(hi * wps)} palabras; cuéntalas antes de responder), giro emocional antes del segundo {st['reveal_max_s']}, lección de {st['lesson_max_s']} s como máximo, "
@@ -427,6 +435,8 @@ def _review(v, sc, others, st, repeated, gc=None):
     if (st.get("cierre") or "dilema") != "dilema":
         payload["CIERRE"] = ("sin votación: la última línea es una pregunta abierta para comentarios; closing = []" if st["cierre"] == "pregunta"
                              else "sin pregunta ni votación: remate redondo; closing = []") + " (ignora la regla 4 del dilema)"
+    if st.get("exp"):
+        payload["EXPERIMENTO_OBLIGATORIO"] = st["exp"][st["exp_arm"]]
     if st.get("suelto"):
         payload["VIDEO_SUELTO"] = "historia completa y cerrada, sin serie ni «Día N»"
     if gc:
@@ -488,6 +498,16 @@ def generate(series_id, idea, n, st, dia=None):
     deadline = started + BUDGET_S
     with ThreadPoolExecutor(max_workers=max(1, len(variants))) as pool:
         refined = list(pool.map(lambda a: _refine(a[1], [c for k, c in enumerate(conflicts) if k != a[0]], st, deadline, repeated[a[0]], gc), enumerate(variants)))
+    examples = brain.title_examples()
+
+    def kit(v):
+        try:
+            return brain.make_kit(v, dia, sin_encuesta=(st.get("cierre") or "dilema") != "dilema" or not v.get("closing"), examples=examples)
+        except Exception as exc:
+            return {"error": str(exc)[:120]}
+    with ThreadPoolExecutor(max_workers=max(1, len(refined))) as pool:
+        for v, k in zip(refined, pool.map(kit, refined)):
+            v["kit"] = k
     models = {t: predictor.train(t) for t in predictor.TARGETS}
     out = []
     for v in refined:

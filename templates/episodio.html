@@ -14,6 +14,19 @@
 <div class="kpi"><b>{{ ep.revenue|unit(2,'$') }}</b><span>ganado</span></div></div>
 {% if src_chart %}<div class="card"><h2>De dónde viene el público</h2>{{ src_chart }}<div class="sub">Cuanto más alto el «Para ti», más viral: TikTok lo está empujando a desconocidos.</div></div>{% endif %}
 {% if chart %}<div class="card"><h2>Curva de retención</h2>{{ chart }}{{ legend }}</div>{% endif %}
+{% if aut %}<div class="card"><h2>🔬 Autopsia de la curva</h2>
+<p class="sub">El guion cruzado con la retención, línea a línea (tiempos estimados por palabras).{% if aut.hook_loss is not none %} En los primeros 5 s se fue el <b>{{ aut.hook_loss|num }} %</b>.{% endif %}</p>
+{% if aut.fugas %}<span class="hd bad">Donde se fue la gente</span><ul class="pts bad">{% for l in aut.fugas %}<li>L{{ '%02d' % l.n }} · s {{ l.a|round|int }} · −{{ l.drop|num(1) }} pts<small>{{ l.who }}: {{ l.text }}</small></li>{% endfor %}</ul>{% endif %}
+{% if aut.retiene %}<span class="hd good">Donde se quedó</span><ul class="pts good">{% for l in aut.retiene %}<li>L{{ '%02d' % l.n }} · s {{ l.a|round|int }} · −{{ l.drop|num(1) }} pts<small>{{ l.who }}: {{ l.text }}</small></li>{% endfor %}</ul>{% endif %}
+<details><summary class="sub">Todas las líneas</summary><div style="overflow-x:auto"><table><tr><th>Línea</th><th>s</th><th>Pierde</th><th></th></tr>
+{% for l in aut.lines %}<tr><td>L{{ '%02d' % l.n }} <span class="sub">{{ l.text[:38] }}</span></td><td>{{ l.a|round|int }}</td><td class="{{ 'no' if l.kind=='fuga' else 'ok' if l.kind=='retiene' }}">−{{ l.drop|num(1) }}</td><td>{{ '🔻' if l.kind=='fuga' else '🟢' if l.kind=='retiene' }}</td></tr>{% endfor %}</table></div></details></div>{% endif %}
+<div class="card"><h2>🎬 Fotograma 0</h2>
+{% if ep.frame0 %}<p><b>{{ ep.frame0.nota }}/10</b> · {{ ep.frame0.se_ve }}</p>
+<p class="sub">{{ 'Se entiende solo' if ep.frame0.se_entiende_solo else 'No se entiende sin contexto' }} · {{ 'con cara' if ep.frame0.hay_cara else 'sin cara' }} · {{ 'da intriga' if ep.frame0.intriga else 'sin intriga' }}{% if ep.frame0.texto %} · texto: «{{ ep.frame0.texto }}»{% endif %}</p>
+{% if ep.frame0.mejora %}<p class="sub">💡 {{ ep.frame0.mejora }}</p>{% endif %}{% else %}<p class="sub">Sube una captura de lo que se ve en el segundo 0 del vídeo: el scanner la analiza y aprende qué arranques visuales retienen.</p>{% endif %}
+<form method="post" action="{{ url_for('fotograma', eid=ep.id) }}" enctype="multipart/form-data" data-busy="Mirando el fotograma…"><input type="file" name="imagen" accept="image/*" required><button class="btn sec sm" style="margin-top:8px">Analizar fotograma 0</button></form></div>
+{% if ep.exp %}<div class="card"><h2>🧪 Experimento</h2><p>«{{ ep.exp.name }}» · opción <b>{{ ep.exp.arm|upper }}</b>: {{ ep.exp.texto }}</p><p class="sub"><a href="{{ url_for('experimentos') }}">Ver resultados</a></p></div>{% endif %}
+{% if ep.pub and ep.pub.bloque %}<div class="card"><h2>📣 Publicación</h2><pre id="pubk">{{ ep.pub.bloque }}</pre><button class="btn sec sm" data-copy="pubk">Copiar</button><pre id="pubc" style="margin-top:8px">{{ ep.pub.comentario }}</pre><button class="btn sec sm" data-copy="pubc">Copiar comentario fijo</button></div>{% endif %}
 <div class="card"><h2>Estructura del guion</h2>
 <div class="grid g4">
 <div class="kpi"><b>{{ f.duration_s|unit(0,'s') }}</b><span>duración ({{ f.duration_source or '—' }})</span></div>

@@ -261,6 +261,7 @@ KIT_SYSTEM = """Preparas la publicación en TikTok de un vídeo corto a partir d
 "comentario_fijo":"comentario para fijar: una pregunta cálida que invite a contar su caso, 1-2 frases",
 "fotograma_0":"qué debe verse exactamente en el segundo 0 (objeto, texto en pantalla, encuadre) para que se entienda sin contexto"}
 Reglas: nunca «sígueme», ni pedir compartir, ni nombrar libros; cada opción, 25 caracteres como máximo contando el emoji.
+Si recibes «drama», es una serie de drama por partes: el título es un gancho concreto de lo que pasa en esta parte (nunca «no sé qué pasó»), linea_didactica va vacía ("") salvo que el vídeo enseñe algo de verdad, y la pregunta invita a adivinar qué pasará en la parte siguiente.
 Si recibes «opciones_fijas», las opciones son esas mismas palabras con un emoji delante. Si recibes «sin_encuesta», deja opciones en []."""
 
 
@@ -270,11 +271,13 @@ def make_kit(v, dia=None, sin_encuesta=False, examples=None, label="Día"):
         payload["opciones_fijas"] = v["closing"]
     if sin_encuesta or not v.get("closing"):
         payload["sin_encuesta"] = True
+    if label != "Día":
+        payload["drama"] = True
     if examples:
         payload["titulos_que_funcionaron"] = examples
     raw = analyzer._ask(KIT_SYSTEM, json.dumps(payload, ensure_ascii=False), max_tokens=900)
     tags = [re.sub(r"[^\wáéíóúñü]", "", str(h), flags=re.I) for h in (raw.get("hashtags") or [])]
-    kit = {"titulo": str(raw.get("titulo") or "").strip(), "linea": str(raw.get("linea_didactica") or "").strip(),
+    kit = {"titulo": str(raw.get("titulo") or "").strip(), "linea": str(raw.get("linea_didactica") or "").strip().strip("«»\""),
            "hashtags": [h for h in tags if h][:5], "pregunta": str(raw.get("pregunta") or "").strip()[:100],
            "opciones": [] if payload.get("sin_encuesta") else [str(o).strip() for o in (raw.get("opciones") or [])][:2],
            "comentario": str(raw.get("comentario_fijo") or "").strip(), "fotograma_0": str(raw.get("fotograma_0") or "").strip()}

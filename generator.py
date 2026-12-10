@@ -157,6 +157,7 @@ def build_prompt(series_id, idea, n, st, dia=None):
         ctxg = guia.day_context(gtxt, dia)
         if ctxg:
             guide_mode = True
+            parts.append(f"En el campo title usa «{ctxg.split()[0]} {dia} · título», sin «de N».")
             parts.append(f"GUÍA DE LA SERIE (ya corregida). El día {dia} está YA DECIDIDO y es LEY: misma historia, mismo lugar, mismo truco, mismas palabras escritas, "
                          "mismos personajes y exactamente el mismo dilema (las dos opciones del cierre = las de la guía). Solo eliges CÓMO se cuenta: gancho, orden, gags y frases. "
                          "PROHIBIDO: inventar hechos importantes que no estén en la guía (secretos, motivos, promesas, emociones nuevas), revelar o adelantar lo de los días siguientes "
@@ -223,6 +224,9 @@ def score_variant(script, st):
         if cierre == "pregunta" and lines:
             checks.append({"label": "Cierra con pregunta para comentarios", "ok": "?" in last, "value": ""})
         if cierre == "seco" and lines:
+            for c_ in checks:
+                if c_["label"].startswith("Abre un misterio"):
+                    c_["label"] = "Abre un misterio (queda abierto para la parte siguiente)"
             nw = len(last.split())
             checks.append({"label": "Corte en seco: última línea corta, abierta y sin pregunta", "ok": "?" not in last and nw <= 12 and "continuar" not in last.lower(),
                            "value": f"{nw} palabras"})
@@ -440,7 +444,7 @@ def _review(v, sc, others, st, repeated, gc=None):
                "OBLIGATORIO": "esta variante repite la historia de otra: cambia su conflicto central" if repeated else None}
     if (st.get("cierre") or "dilema") != "dilema":
         payload["CIERRE"] = {"pregunta": "sin votación: la última línea es una pregunta abierta para comentarios; closing = []",
-                             "seco": "CORTE EN SECO: la última línea se corta en plena tensión, a mitad de acción o de frase, 12 palabras máx., sin pregunta ni «continuará»; closing = []",
+                             "seco": "CORTE EN SECO: la última línea se corta en plena tensión, a mitad de acción o de frase, 12 palabras máx., sin pregunta ni «continuará»; el misterio NO se resuelve en esta parte (es correcto, no lo señales como problema); closing = []",
                              "nada": "sin pregunta ni votación: remate redondo; closing = []"}[st["cierre"]] + " (ignora la regla 4 del dilema)"
     if st.get("exp"):
         payload["EXPERIMENTO_OBLIGATORIO"] = st["exp"][st["exp_arm"]]

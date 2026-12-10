@@ -1,21 +1,47 @@
-{% extends "base.html" %}{% block body %}
-<h1>Panel</h1>
+{% extends "base.html" %}{% from "_c.html" import cover %}{% block body %}
 {% if not kpi.episodes %}
-<div class="card empty">Aún no hay episodios.<br><br><a class="btn" href="{{ url_for('nuevo') }}">Añadir el primero</a></div>
+<h1>Panel</h1><div class="card empty">Aún no hay episodios.<br><br><a class="btn" href="{{ url_for('importar') }}">Importar de Metricool</a> <a class="btn sec" href="{{ url_for('nuevo') }}">Añadir uno</a></div>
 {% else %}
-<div class="grid g4" style="margin-bottom:14px">
-<div class="kpi"><b>{{ kpi.episodes }}</b><span>episodios ({{ kpi.with_data }} con analíticas)</span></div>
+<nav class="chips"><a href="#resumen" class="on">Resumen</a><a href="#videos">Vídeos</a><a href="#evolucion">Evolución</a><a href="#interaccion">Interacción</a><a href="#retencion">Retención</a><a href="#aprendizaje">Aprendizaje</a></nav>
+
+<section class="sec" id="resumen"><h2>Resumen</h2>
+<div class="grid g3">
+<div class="kpi"><b>{{ kpi.with_data }}<small class="sub"> / {{ kpi.episodes }}</small></b><span>vídeos con datos</span></div>
 <div class="kpi"><b>{{ kpi.views|num }}</b><span>vistas totales</span></div>
-<div class="kpi"><b>{{ kpi.ret14|unit(0,'%') }}</b><span>retención media a 14 s</span></div>
-<div class="kpi"><b>{{ kpi.full|unit(1,'%') }}</b><span>lo ven completo (media)</span></div></div>
-{% if kpi.best %}<a class="card" style="display:block" href="{{ url_for('episodio', eid=kpi.best.id) }}"><span class="sub">🏆 Mejor episodio (% completo)</span><h2 style="margin:4px 0 0">{{ kpi.best.title }} · {{ kpi.best.m.full_watch_pct|num(1) }}%</h2></a>{% endif %}
-{% if avg_chart %}<div class="card"><h2>Retención media</h2>{{ avg_chart }}<div class="sub">Media de {{ kpi.with_data }} episodios con curva.</div></div>{% endif %}
-{% if scatter %}<div class="card"><h2>¿Importa cuándo llega el giro?</h2>{{ scatter }}<div class="sub">Cada punto es un episodio: momento estimado del giro vs retención a los 14 s.</div></div>{% endif %}
-{% if vbars %}<div class="card"><h2>Más vistos</h2>{{ vbars }}</div>{% endif %}
-{% if bars %}<div class="card"><h2>% que lo ve completo</h2>{{ bars }}</div>{% endif %}
-{% if rules %}<div class="card"><h2>Lo que va aprendiendo</h2>
-{% for r in rules %}<div class="rule"><div>{{ r.text }}</div><span class="pill {{ r.confidence }}">{{ r.confidence }}</span></div>{% endfor %}
-<a class="sub" href="{{ url_for('playbook') }}">Ver playbook →</a></div>{% endif %}
-<div class="card"><h2>Últimos episodios</h2>
-{% for e in recent %}<a class="rule" href="{{ url_for('episodio', eid=e.id) }}"><div><b>{{ e.title }}</b><div class="sub">{{ e.series }} · {{ e.views|unit(0,'vistas') }}</div></div></a>{% endfor %}</div>
+<div class="kpi"><b>{{ kpi.avg_views|num }}</b><span>vistas por vídeo</span></div>
+<div class="kpi"><b>{{ kpi.like_rate|unit(1,'%') }}</b><span>me gusta por 100 vistas</span></div>
+<div class="kpi"><b>{{ kpi.ret14|unit(0,'%') }}</b><span>retención a 14 s</span></div>
+<div class="kpi"><b>{{ kpi.full|unit(1,'%') }}</b><span>lo ven completo</span></div></div>
+<div style="margin-top:10px">
+{% if kpi.best %}<a class="card hl" href="{{ url_for('episodio', eid=kpi.best.id) }}">{{ cover(kpi.best) }}<div><span class="sub">🏆 Más visto</span><b>{{ kpi.best.title[:44] }}</b><span class="sub">{{ kpi.best.views|num }} vistas</span></div></a>{% endif %}
+{% if kpi.last %}<a class="card hl" href="{{ url_for('episodio', eid=kpi.last.id) }}">{{ cover(kpi.last) }}<div><span class="sub">🆕 Último</span><b>{{ kpi.last.title[:44] }}</b>
+<span class="sub">{{ kpi.last.views|num }} vistas{% if kpi.last_vs_avg is defined %} · <span class="{{ 'up' if kpi.last_vs_avg>=0 else 'dn' }}">{{ '%+.0f'|format(kpi.last_vs_avg) }}% vs media</span>{% endif %}</span></div></a>{% endif %}</div></section>
+
+<section class="sec" id="videos"><h2>Vídeos</h2>
+<div class="row" style="margin-bottom:10px">{% for v,l in [('recientes','Recientes'),('vistas','Más vistos'),('interaccion','Más interacción')] %}<a class="pill" style="{{ 'color:var(--acc);border-color:var(--acc)' if v==orden }}" href="?orden={{ v }}#videos">{{ l }}</a>{% endfor %}</div>
+<div class="gal">{% for e in gallery %}<a class="tile" href="{{ url_for('episodio', eid=e.id) }}">{{ cover(e) }}<span class="bd">{{ e.views|num }}<small>{{ e.m.like_rate|unit(1,'% 👍') }}</small></span></a>{% endfor %}</div>
+<p><a class="btn sec sm" href="{{ url_for('episodios') }}">Ver todos →</a></p></section>
+
+<section class="sec" id="evolucion"><h2>Evolución</h2><div class="card"><b>Vistas por vídeo, por orden de publicación</b>{{ evol }}</div></section>
+
+<section class="sec" id="interaccion"><h2>Interacción</h2>
+<div class="card"><b>Me gusta por 100 vistas</b>{{ likes_bars }}</div>
+<div class="card"><b>Comentarios por 100 vistas</b>{{ comment_bars }}</div>
+<div class="card"><b>Compartidos por 100 vistas</b>{{ share_bars }}</div></section>
+
+<section class="sec" id="retencion"><h2>Retención</h2>
+{% if avg_chart %}<div class="card"><b>Curva media</b>{{ avg_chart }}<div class="sub">Media de {{ n_ret }} vídeos con curva.</div></div>
+{% if scatter %}<div class="card"><b>¿Importa cuándo llega el giro?</b>{{ scatter }}</div>{% endif %}
+{% if full_bars %}<div class="card"><b>% que lo ve completo</b>{{ full_bars }}</div>{% endif %}
+{% else %}<div class="card empty">Sin curvas todavía: Metricool no da retención. Sube capturas de TikTok Studio en cada vídeo.</div>{% endif %}</section>
+
+<section class="sec" id="aprendizaje"><h2>Aprendizaje</h2>
+<div class="card">{% for r in rules %}<div class="rule"><div>{{ r.text }}</div><span class="pill {{ r.confidence }}">{{ r.confidence }}</span></div>
+{% else %}<div class="sub">Aún no hay reglas: hacen falta episodios con guion y analíticas.</div>{% endfor %}
+<p><a class="btn sec sm" href="{{ url_for('playbook') }}">Playbook</a> <a class="btn sec sm" href="{{ url_for('precision') }}">Predictor</a></p></div></section>
+<script>
+const ch=[...document.querySelectorAll('.chips a')];
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting)ch.forEach(c=>c.classList.toggle('on',c.getAttribute('href')=='#'+e.target.id))}),{rootMargin:'-20% 0px -70% 0px'});
+ch.forEach(c=>{const s=document.querySelector(c.getAttribute('href'));if(s)io.observe(s)});
+</script>
 {% endif %}{% endblock %}

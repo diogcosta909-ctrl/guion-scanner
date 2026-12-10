@@ -2,6 +2,9 @@ import hmac
 import json
 import os
 import re
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from zoneinfo import ZoneInfo
 
 from flask import Flask, Response, flash, redirect, render_template, request, url_for
@@ -79,6 +82,15 @@ def fail(exc):
     return Response(f"Error interno: {type(exc).__name__}: {exc}", 500, mimetype="text/plain; charset=utf-8")
 
 
+@app.get("/cover/<int:eid>")
+def cover(eid):
+    row = db.query("SELECT cover, cover_type FROM episodes WHERE id = %s", (eid,), one=True)
+    if not row or not row["cover"]:
+        return "", 404
+    return Response(bytes(row["cover"]), mimetype=row["cover_type"] or "image/jpeg",
+                    headers={"Cache-Control": "private, max-age=86400"})
+
+
 @app.get("/health")
 def health():
     return "ok"
@@ -137,29 +149,41 @@ def _float(v):
 def panel():
     data = insights.rows()
     with_data = [r for r in data if r["views"] is not None]
+    tot_views = sum(r["views"] for r in with_data)
+    tot_likes = sum(r["likes"] or 0 for r in with_data)
     ret14 = [r["m"]["ret14"] for r in with_data if r["m"]["ret14"] is not None]
     full = [r["m"]["full_watch_pct"] for r in with_data if r["m"]["full_watch_pct"] is not None]
-    best = max((r for r in with_data if r["m"]["full_watch_pct"] is not None),
-               key=lambda r: r["m"]["full_watch_pct"], default=None)
+    by_views = sorted(with_data, key=lambda r: -r["views"])
+    chrono = sorted(with_data, key=lambda r: r["published_at"] or r["created_at"])
     kpi = {
-        "episodes": len(data),
-        "with_data": len(with_data),
-        "views": sum(r["views"] for r in with_data),
+        "episodes": len(data), "with_data": len(with_data), "views": tot_views,
+        "avg_views": tot_views / len(with_data) if with_data else None,
+        "like_rate": tot_likes / tot_views * 100 if tot_views else None,
         "ret14": sum(ret14) / len(ret14) if ret14 else None,
         "full": sum(full) / len(full) if full else None,
-        "best": best,
+        "best": by_views[0] if by_views else None,
+        "last": chrono[-1] if chrono else None,
     }
+    if kpi["last"] and kpi["avg_views"]:
+        kpi["last_vs_avg"] = (kpi["last"]["views"] / kpi["avg_views"] - 1) * 100
+    orden = request.args.get("orden", "recientes")
+    gallery = {"vistas": by_views, "interaccion": sorted(with_data, key=lambda r: -(r["m"]["like_rate"] or 0))}.get(orden, chrono[::-1])[:12]
+    evol = charts.columns([((r["published_at"] or r["created_at"]).astimezone(TZ).strftime("%d/%m"), r["views"]) for r in chrono], " vistas")
+    def top_rate(key, nd, n=6):
+        rows_ = sorted((r for r in with_data if r["m"].get(key) is not None), key=lambda r: -r["m"][key])[:n]
+        return charts.bars([(r["title"][:20], r["m"][key]) for r in rows_], "", nd)
     curve = insights.avg_curve(with_data)
-    avg_chart = charts.retention_chart([{"label": "Media", "points": curve}], 60) if curve else None
     pts = [(r["features"]["timing"]["reveal_t"], r["m"]["ret14"], r["title"]) for r in with_data
            if r["m"]["ret14"] is not None and ((r["features"] or {}).get("timing") or {}).get("reveal_t") is not None]
-    scatter = charts.scatter(pts, "momento del giro (s)", "retención a los 14 s")
-    bar_items = [(r["title"][:22], r["m"]["full_watch_pct"]) for r in with_data if r["m"]["full_watch_pct"] is not None][:10]
-    top_views = sorted(with_data, key=lambda r: -r["views"])[:10]
+    full_items = [(r["title"][:22], r["m"]["full_watch_pct"]) for r in with_data if r["m"]["full_watch_pct"] is not None][:10]
     rules = db.query("""SELECT text, confidence, evidence_n FROM rules WHERE active
-                        ORDER BY (source = 'manual') DESC, evidence_n DESC LIMIT 3""")
-    return render_template("panel.html", kpi=kpi, avg_chart=avg_chart, scatter=scatter,
-                           bars=charts.bars(bar_items), vbars=charts.bars([(r["title"][:22], r["views"]) for r in top_views], ""), rules=rules, recent=data[:5], curve=curve)
+                        ORDER BY (source = 'manual') DESC, evidence_n DESC LIMIT 4""")
+    return render_template(
+        "panel.html", kpi=kpi, gallery=gallery, orden=orden, evol=evol,
+        likes_bars=top_rate("like_rate", 1), comment_bars=top_rate("comment_rate", 2), share_bars=top_rate("share_rate", 2),
+        avg_chart=charts.retention_chart([{"label": "Media", "points": curve}], 60) if curve else None,
+        scatter=charts.scatter(pts, "momento del giro (s)", "retención a los 14 s"),
+        full_bars=charts.bars(full_items), rules=rules, n_ret=len(curve) and max(c["n"] for c in curve))
 
 
 # ---------- episodios ----------
@@ -521,7 +545,7 @@ BUNDLED = os.path.join(os.path.dirname(__file__), "data", "metricool_tiktok.json
 
 
 def _import_rows(rows, series_name="escribirconpinti (Metricool)"):
-    sid, new, upd = _series_id(series_name), 0, 0
+    sid, new, upd, jobs = _series_id(series_name), 0, 0, []
     for r in rows:
         created = str(r.get("created") or "")
         if len(created) != 14 or not created.isdigit():
@@ -539,6 +563,9 @@ def _import_rows(rows, series_name="escribirconpinti (Metricool)"):
                 """INSERT INTO episodes(series_id, title, script, duration_s, published_at, features, external_id)
                    VALUES (%s, %s, '', %s, (%s)::timestamp AT TIME ZONE 'Europe/Andorra', '{}', %s) RETURNING id""",
                 (sid, title, dur, pub, ext), one=True)["id"], new + 1
+        if (r.get("cover_url") or r.get("video_id")) and not db.query(
+                "SELECT 1 FROM episodes WHERE id = %s AND cover IS NOT NULL", (eid,), one=True):
+            jobs.append((eid, r.get("cover_url"), r.get("video_id")))
         db.query("DELETE FROM snapshots WHERE episode_id = %s AND label = 'metricool'", (eid,))
         d = {k: analyzer.to_int(r.get(k)) for k in ("views", "likes", "comments", "shares", "saves")}
         d["full_watch_pct"], d["avg_watch_s"] = analyzer.to_num(r.get("full_watch_pct")), analyzer.to_seconds(r.get("avg_watch_s"))
@@ -547,7 +574,42 @@ def _import_rows(rows, series_name="escribirconpinti (Metricool)"):
                  (eid, d["views"], d["likes"], d["comments"], d["shares"], d["saves"], d["avg_watch_s"],
                   d["full_watch_pct"], db.json_(r)))
     _refresh_rules()
-    return new, upd
+    return new, upd, _load_covers(jobs)
+
+
+def _download(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=12) as resp:
+        data = resp.read(2_000_000)
+    kind = "image/png" if data[:4] == b"\x89PNG" else "image/webp" if data[8:12] == b"WEBP" else "image/jpeg"
+    if len(data) < 500 or not (data[:3] == b"\xff\xd8\xff" or kind != "image/jpeg"):
+        raise ValueError("no es una imagen")
+    return data, kind
+
+
+def _fetch_cover(job):
+    eid, url, vid = job
+    for source in ("signed", "oembed"):
+        try:
+            if source == "signed" and url:
+                return eid, _download(url)
+            if source == "oembed" and vid:
+                o = "https://www.tiktok.com/oembed?url=" + urllib.parse.quote(f"https://www.tiktok.com/@escribirconpinti/video/{vid}", safe="")
+                with urllib.request.urlopen(urllib.request.Request(o, headers={"User-Agent": "Mozilla/5.0"}), timeout=12) as r:
+                    return eid, _download(json.load(r)["thumbnail_url"])
+        except Exception:
+            continue
+    return eid, None
+
+
+def _load_covers(jobs):
+    ok = 0
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for eid, res in pool.map(_fetch_cover, jobs):
+            if res:
+                db.query("UPDATE episodes SET cover = %s, cover_type = %s WHERE id = %s", (res[0], res[1], eid))
+                ok += 1
+    return ok, len(jobs) - ok
 
 
 @app.get("/importar")
@@ -564,8 +626,9 @@ def importar():
 @app.post("/importar/metricool")
 def importar_metricool():
     with open(BUNDLED, encoding="utf-8") as fh:
-        new, upd = _import_rows(json.load(fh))
-    flash(f"Metricool: {new} vídeos nuevos, {upd} actualizados.")
+        new, upd, (cok, cfail) = _import_rows(json.load(fh))
+    flash(f"Metricool: {new} vídeos nuevos, {upd} actualizados, {cok} portadas guardadas"
+          + (f", {cfail} sin descargar (los enlaces de Metricool caducan en horas)." if cfail else "."))
     return redirect(url_for("episodios"))
 
 
@@ -578,6 +641,6 @@ def importar_archivo():
     except Exception:
         flash("El archivo debe ser una lista JSON con created, title, duration_s, views, likes, comments, shares.")
         return redirect(url_for("importar"))
-    new, upd = _import_rows(rows)
-    flash(f"Archivo: {new} vídeos nuevos, {upd} actualizados.")
+    new, upd, (cok, cfail) = _import_rows(rows)
+    flash(f"Archivo: {new} vídeos nuevos, {upd} actualizados, {cok} portadas.")
     return redirect(url_for("episodios"))

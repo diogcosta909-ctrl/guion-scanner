@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block body %}
+{% extends "base.html" %}{% from "_c.html" import cover %}{% block body %}
 <h1>Episodios</h1>
 <p><a class="btn sec sm" href="{{ url_for('importar') }}">⬇ Importar de Metricool</a></p>
 <form class="card" method="get"><div class="row"><input name="q" value="{{ q }}" placeholder="Buscar…" style="flex:2;min-width:140px">
@@ -7,7 +7,7 @@
 <button class="btn sec sm">Filtrar</button></div></form>
 {% if eps %}
 <form method="get" action="{{ url_for('comparar') }}">
-{% for e in eps %}<div class="card ep"><input class="chk" type="checkbox" name="ids" value="{{ e.id }}">
+{% for e in eps %}<div class="card ep"><input class="chk" type="checkbox" name="ids" value="{{ e.id }}"><div class="th">{{ cover(e) }}</div>
 <a class="info" href="{{ url_for('episodio', eid=e.id) }}"><b>{{ e.title }}</b>
 <span class="sub">{{ '📄 ' if e.script else '⚠ sin guion · ' }}{{ e.series }} · {{ e.views|unit(0,'vistas') }} · ret.14s {{ e.m.ret14|unit(0,'%') }} · completo {{ e.m.full_watch_pct|unit(1,'%') }}</span></a></div>{% endfor %}
 <div class="row"><button id="cmp" class="btn" disabled>Comparar</button><span class="sub">Marca de 2 a 5.</span></div></form>

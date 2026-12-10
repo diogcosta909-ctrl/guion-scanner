@@ -52,14 +52,14 @@ def legend(lines):
     return Markup(f'<div class="legend">{items}</div>')
 
 
-def bars(items, unit="%"):
+def bars(items, unit="%", nd=0):
     """items: [(label, value)] -> barras horizontales."""
     if not items:
         return Markup("")
     top = max(v for _, v in items) or 1
     rows = "".join(
         f'<div class="bar"><span class="bl">{escape(l)}</span><span class="bt"><b style="width:{max(v / top * 100, 2):.0f}%"></b></span>'
-        f'<span class="bv">{v:.0f}{unit}</span></div>' for l, v in items)
+        f'<span class="bv">{v:.{nd}f}{unit}</span></div>' for l, v in items)
     return Markup(f'<div class="bars">{rows}</div>')
 
 
@@ -76,3 +76,30 @@ def scatter(points, xlabel, ylabel):
                  f'<title>{escape(lab)}: {x:.0f} s · {y:.0f}%</title></circle>')
     p.append(f'<text x="{L}" y="{T - 2}" class="ax">{escape(ylabel)}</text>')
     return Markup(f'<svg viewBox="0 0 {W} {H}" class="chart" role="img">{"".join(p)}</svg>')
+
+
+def columns(items, unit=""):
+    """items: [(etiqueta, valor)] en orden cronológico -> columnas SVG (vistas por vídeo)."""
+    items = [(l, v) for l, v in items if v is not None]
+    if len(items) < 2:
+        return Markup("")
+    top = max(v for _, v in items) or 1
+    n, gap = len(items), 2
+    bw = (W - L - R - gap * (n - 1)) / n
+    p = []
+    for g in (0, .5, 1):
+        y = T + (H - T - B) * (1 - g)
+        p.append(f'<line x1="{L}" x2="{W - R}" y1="{y:.1f}" y2="{y:.1f}" class="grid"/>'
+                 f'<text x="{L - 6}" y="{y + 4:.1f}" class="ax" text-anchor="end">{_short(top * g)}</text>')
+    for k, (lab, v) in enumerate(items):
+        h = (H - T - B) * v / top
+        x = L + k * (bw + gap)
+        p.append(f'<rect x="{x:.1f}" y="{H - B - h:.1f}" width="{bw:.1f}" height="{max(h, 1):.1f}" rx="2" fill="#ffb020" opacity=".9">'
+                 f'<title>{escape(lab)}: {v:,.0f}{unit}</title></rect>')
+    p.append(f'<text x="{L}" y="{H - 10}" class="ax">{escape(items[0][0])}</text>'
+             f'<text x="{W - R}" y="{H - 10}" class="ax" text-anchor="end">{escape(items[-1][0])}</text>')
+    return Markup(f'<svg viewBox="0 0 {W} {H}" class="chart" role="img">{"".join(p)}</svg>')
+
+
+def _short(v):
+    return f"{v / 1e6:.1f}M" if v >= 1e6 else f"{v / 1e3:.0f}K" if v >= 1e3 else f"{v:.0f}"

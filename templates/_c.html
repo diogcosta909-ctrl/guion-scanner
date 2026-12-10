@@ -1,0 +1,1 @@
+{% macro cover(e, cls='') -%}{% if e.has_cover %}<img class="cv {{ cls }}" loading="lazy" src="{{ url_for('cover', eid=e.id) }}" alt="">{% else %}<div class="cv ph {{ cls }}">🎬</div>{% endif %}{%- endmacro %}

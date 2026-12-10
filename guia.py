@@ -6,6 +6,7 @@ import time
 import analyzer
 import db
 import generator
+import insights
 
 STALE_S = 240
 BATCH_CHARS = 5000
@@ -24,9 +25,9 @@ Tu trabajo: corregir cada día para que, al convertirlo en guion, salga SIEMPRE 
 6) Ningún dilema, escena, giro o frase repetido o muy parecido a otro día (compara con los demás días y con los episodios ya publicados).
 7) Continuidad: cada día arranca de donde acabó el anterior y deja el siguiente enganchado; respeta la biblia, los personajes y el arco de la guía.
 8) Aplica las reglas y estudios aprendidos: repite lo que funciona y elimina lo que falló en vídeos reales.
-Reglas de edición: cambia SOLO lo que falla; si un día ya está bien, devuélvelo igual (estado "bien"). No cambies el arco general ni los hechos que otros días necesitan. Mantén EXACTAMENTE el mismo formato, cabeceras, campos y orden del bloque original (si el original tiene «Día 6 — título», «Dilema: A / B», etc., el corregido también). No añadas comentarios dentro del texto del día: las notas van en su campo. Si un campo dice «FALTA» (por ejemplo «Engancha con el día siguiente»), rellénalo tú con lo que se deduce del día siguiente y de los dilemas: qué cambia en el día N+1 según la opción que gane, sin romper la historia ni destapar nada. Si el autor dejó NOTAS con fallos conocidos de la guía (dilemas repetidos, reglas que chocan, escenarios repetidos), arréglalos en los días que te toca corregir sin tocar los días ya publicados.
+Cada cambio debe apoyarse en un dato real del scanner (un vídeo con su métrica, una regla o un estudio) y ese dato va en «evidencia»; si no tienes dato que lo respalde, no lo cambies. Reglas de edición: cambia SOLO lo que falla; si un día ya está bien, devuélvelo igual (estado "bien"). No cambies el arco general ni los hechos que otros días necesitan. Mantén EXACTAMENTE el mismo formato, cabeceras, campos y orden del bloque original (si el original tiene «Día 6 — título», «Dilema: A / B», etc., el corregido también). No añadas comentarios dentro del texto del día: las notas van en su campo. Si un campo dice «FALTA» (por ejemplo «Engancha con el día siguiente»), rellénalo tú con lo que se deduce del día siguiente y de los dilemas: qué cambia en el día N+1 según la opción que gane, sin romper la historia ni destapar nada. Si el autor dejó NOTAS con fallos conocidos de la guía (dilemas repetidos, reglas que chocan, escenarios repetidos), arréglalos en los días que te toca corregir sin tocar los días ya publicados.
 Responde SOLO con un JSON válido:
-{"dias":[{"dia":6,"estado":"bien|mejorado|rehecho","nota":"una frase con el veredicto del día","cambios":["qué cambiaste y por qué, breve"],"texto":"el bloque completo del día ya corregido"}]}
+{"dias":[{"dia":6,"estado":"bien|mejorado|rehecho","nota":"una frase con el veredicto del día","cambios":["qué cambiaste y por qué, breve"],"evidencia":["dato del scanner que lo respalda: vídeo y métrica o regla, breve"],"texto":"el bloque completo del día ya corregido"}]}
 Un elemento por cada día recibido, en el mismo orden y con el mismo número."""
 
 SINGLE_SYSTEM = SYSTEM.split("Responde SOLO")[0] + """Aquí no pude separar los días: corrige la guía entera manteniendo su formato.
@@ -118,7 +119,43 @@ def _context(series_id):
     parts += generator.knowledge_parts()
     if eps:
         parts.append("EPISODIOS YA PUBLICADOS DE LA SERIE (no repitas):\n" + "\n".join(f"- {e['title']}" for e in eps))
+    parts += _data_parts(series_id)
     return "\n\n".join(parts)
+
+
+def _lessons(r, n=3):
+    st = r.get("study") or {}
+    out = []
+    if st.get("veredicto"):
+        out.append(f"veredicto {st['veredicto']}")
+    for key, lab in (("funciono", "funcionó"), ("fallo", "falló"), ("aprendizaje", "aprendizaje")):
+        for x in (st.get(key) or [])[:n]:
+            out.append(f"{lab}: {x['punto'] if isinstance(x, dict) else x}")
+    return " | ".join(out)
+
+
+def _data_parts(series_id):
+    """Datos reales del scanner: la propia serie vídeo a vídeo y lo mejor y peor de toda la cuenta."""
+    try:
+        data = insights.rows()
+    except Exception:
+        return []
+    mine = [r for r in data if r["series_id"] == series_id]
+    parts = []
+    if mine:
+        lines = []
+        for r in sorted(mine, key=lambda r: str(r.get("published_at") or r.get("created_at") or "")):
+            lines.append(f"- {r['title']} — {generator._fmt_metrics(r['m'])}" + (f"\n    {_lessons(r)}" if _lessons(r) else ""))
+        parts.append("DATOS REALES DE LOS VÍDEOS YA PUBLICADOS DE ESTA SERIE (métricas y lo que dijo el estudio de cada uno; apóyate en ellos):\n" + "\n".join(lines))
+    ranked = insights.best_worst(data)
+    if ranked:
+        top, low = ranked[:4], ranked[-4:] if len(ranked) > 6 else []
+        parts.append("LO MEJOR DE TODA LA CUENTA (imita su estructura):\n" + "\n".join(
+            f"- {r['title']} — {generator._fmt_metrics(r['m'])}" + (f"\n    {_lessons(r, 2)}" if _lessons(r, 2) else "") for r in top))
+        if low:
+            parts.append("LO PEOR DE TODA LA CUENTA (evita sus fallos):\n" + "\n".join(
+                f"- {r['title']} — {generator._fmt_metrics(r['m'])}" + (f"\n    {_lessons(r, 2)}" if _lessons(r, 2) else "") for r in low))
+    return parts
 
 
 def _batches(days):
@@ -151,7 +188,8 @@ def _norm_day(item, orig):
         texto, estado = orig["texto"], "bien"
         item = dict(item, nota=(item.get("nota") or "") + " (la corrección vino incompleta; se mantiene el original)")
     cambios = [str(c)[:300] for c in (item.get("cambios") or []) if str(c).strip()][:6]
-    return {"dia": orig["dia"], "estado": estado, "nota": str(item.get("nota") or "")[:300], "cambios": cambios, "texto": texto}
+    evid = [str(c)[:300] for c in (item.get("evidencia") or []) if str(c).strip()][:5]
+    return {"dia": orig["dia"], "estado": estado, "nota": str(item.get("nota") or "")[:300], "cambios": cambios, "evidencia": evid, "texto": texto}
 
 
 def review(series_id, text, published=0):

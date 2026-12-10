@@ -22,7 +22,7 @@
 </div>
 <div class="card"><h2>Día a día</h2>
 {% for d in rv.dias or [] %}<details class="est"><summary><b>Día {{ d.dia }}</b> <span class="pill {{ {'bien':'firme','mejorado':'probable','rehecho':'flojo','publicado':'débil'}.get(d.estado,'débil') }}">{{ d.estado }}</span></summary>
-{% if d.nota %}<p>{{ d.nota }}</p>{% endif %}{% if d.cambios %}<ul class="pts mid">{% for c in d.cambios %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}</details>{% endfor %}</div>
+{% if d.nota %}<p>{{ d.nota }}</p>{% endif %}{% if d.cambios %}<ul class="pts mid">{% for c in d.cambios %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}{% if d.evidencia %}<span class="hd note">Datos del scanner</span><ul class="pts note">{% for c in d.evidencia %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}</details>{% endfor %}</div>
 <div class="card"><h2>Guía corregida</h2><pre id="gcorr">{{ serie.guide }}</pre>
 <div class="row" style="margin-top:10px"><button class="btn sm" data-copy="gcorr">Copiar guía</button>
 <form method="post" action="{{ url_for('guia_recorregir', sid=serie.id) }}" data-busy="Enviando…" class="row"><input type="number" name="publicados" min="0" value="{{ rv.publicados or '' }}" placeholder="publicados" style="width:110px"><button class="btn sm sec">Volver a corregir</button></form></div>

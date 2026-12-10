@@ -23,13 +23,14 @@
 {% if ai %}<table style="margin-top:10px">
 {% for k,l in [('hook_type','Gancho'),('hook_line','Línea del gancho'),('reveal_line','Línea del giro'),('dilema_type','Dilema'),('open_loop','Misterio abierto'),('notes','Notas')] %}
 {% if ai.get(k) is not none and ai.get(k) != '' %}<tr><th>{{ l }}</th><td>{{ 'sí' if ai[k] is sameas true else ai[k] }}</td></tr>{% endif %}{% endfor %}</table>
-{% elif not ep.script %}<p class="sub">⚠ Sin guion: ábrelo en «Editar o borrar» y pégalo para analizar su estructura.</p>{% else %}<p class="sub">Sin clasificar por Claude todavía.</p>{% endif %}
+{% elif not ep.script %}<p class="sub">⚠ Sin guion: ábrelo en «Editar o borrar» y pégalo para analizar su estructura.</p>{% else %}<p class="sub">Sin clasificar por Claude todavía: giro y lección salen al analizar el guion.</p>{% endif %}
 <form method="post" action="{{ url_for('reanalizar', eid=ep.id) }}" style="margin-top:10px" data-busy="Analizando…"><button class="btn sec sm">Reanalizar con Claude</button></form></div>
 
 {% if pred and pred.score is not none %}<div class="card"><h2>Predicho antes de publicar</h2><p>Nota checklist <b>{{ pred.score }}</b>{% if pred.model and pred.model.ret14 %} · retención 14 s prevista <b>{{ pred.model.ret14.value|num }}%</b> (real: {{ ep.m.ret14|unit(0,'%') }}){% endif %}</p></div>{% endif %}
 <div class="card"><h2>Analíticas</h2>
 {% for s in ep.snapshots %}<div class="rule"><div><b>{{ s.label }}</b> <span class="sub">{{ s.taken_at|local }} · {{ s.views|unit(0,'vistas') }} · completo {{ s.full_watch_pct|unit(1,'%') }}</span>
-{% if s.retention %}<div class="sub">{% for p in s.retention %}{{ p.t }}s={{ p.pct|num }}%{{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}</div>
+{% if s.n_pts %}<div class="sub">curva de {{ s.n_pts }} puntos{% if s.ret_txt %}: {{ s.ret_txt }}{% endif %}</div>{% endif %}
+</div>
 <form method="post" action="{{ url_for('borrar_snapshot', sid=s.id) }}"><button class="btn red sm">✕</button></form></div>
 {% else %}<p class="sub">Sin datos aún. Sube capturas de TikTok Studio o escríbelos a mano.</p>{% endfor %}
 <details><summary>📷 Subir capturas</summary>

@@ -187,8 +187,9 @@ def panel():
                         ORDER BY (source = 'manual') DESC, evidence_n DESC LIMIT 4""")
     fyp_bars = charts.bars([(r["title"][:20], r["fyp_pct"]) for r in sorted((r for r in with_data if r["fyp_pct"] is not None), key=lambda r: -r["fyp_pct"])[:8]], "%", 0)
     src_rows = [r["sources"] for r in with_data if r["sources"]]
-    src_bars = charts.bars([(lab, sum(s.get(k) or 0 for s in src_rows) / len(src_rows)) for k, lab in insights.SOURCE_LABELS.items()
-                            if any(s.get(k) is not None for s in src_rows)], "%", 0) if src_rows else None
+    src_bars = charts.bars(sorted(((("⭐ " if k == "for_you" else "") + lab, sum(s.get(k) or 0 for s in src_rows) / len(src_rows))
+                                   for k, lab in insights.SOURCE_LABELS.items() if any(s.get(k) is not None for s in src_rows)),
+                                  key=lambda t: -t[1]), "%", 0) if src_rows else None
     rev_bars = charts.bars([(r["title"][:20], r["revenue"]) for r in sorted((r for r in with_data if r["revenue"]), key=lambda r: -r["revenue"])[:8]], "", 2)
     by_series = charts.bars([(f"{g[:18]} ({n})", m) for g, m, n in insights.group_median(with_data, "series")[:8]], "", 0)
     by_hour = charts.bars([(f"{g.split(' ')[0]} ({n})", m) for g, m, n in insights.group_median(with_data, "franja")], "", 0)
@@ -255,7 +256,15 @@ def episodio(eid):
         return "No existe ese episodio", 404
     f = ep["features"] or {}
     dur = ep["ep_duration"] or f.get("duration_s")
-    lines = [{"label": s["label"] or "otro", "points": s["retention"]} for s in ep["snapshots"] if s["retention"]]
+    cands = [s for s in ep["snapshots"] if s["retention"]]
+    lines = []
+    if cands:
+        best = max(cands, key=lambda s: (len(s["retention"]), s["taken_at"]))
+        lines.append({"label": f"Esta captura ({len(best['retention'])} puntos)", "points": best["retention"]})
+    for s in ep["snapshots"]:
+        pts = s["retention"] or []
+        s["ret_txt"] = " · ".join(f"{t}s={insights.ret_at(pts, t):.0f}%" for t in (5, 14, 27, 46, 60) if insights.ret_at(pts, t) is not None) if pts else ""
+        s["n_pts"] = len(pts)
     others = [r for r in insights.rows() if r["views"] is not None and r["id"] != eid]
     mean = insights.avg_curve(others) if len(others) >= 2 else []
     if mean:
@@ -270,7 +279,8 @@ def episodio(eid):
             bands.append({"a": span[0], "b": span[1], "label": "lección"})
     chart = charts.retention_chart(lines, dur, markers, bands) if lines else None
     src = ep.get("sources") or {}
-    src_chart = charts.bars([(lab, src[k]) for k, lab in insights.SOURCE_LABELS.items() if src.get(k) is not None], "%", 0) if src else None
+    src_chart = charts.bars(sorted(((("⭐ " if k == "for_you" else "") + lab, src[k]) for k, lab in insights.SOURCE_LABELS.items() if src.get(k) is not None),
+                                   key=lambda t: -t[1]), "%", 0) if src else None
     return render_template("episodio.html", src_chart=src_chart, ep=ep, pred=ep.get("pred"), f=f, t=t, ai=ai, chart=chart, legend=charts.legend(lines) if lines else None,
                            series=_series_names())
 
@@ -431,7 +441,8 @@ def pendientes():
     shown = {"hechos": [r for r in data if not r["miss"]], "falta": [r for r in data if r["miss"]]}.get(
         f, [r for r in data if f in r["miss"]])
     shown.sort(key=lambda r: -(r["views"] or 0))
-    return render_template("pendientes.html", items=shown, cov=insights.coverage(data), f=f, filters=PEND_FILTERS)
+    por_analizar = db.query("SELECT count(*) AS n FROM episodes WHERE script <> '' AND (features -> 'ai') IS NULL", one=True)["n"]
+    return render_template("pendientes.html", items=shown, cov=insights.coverage(data), f=f, filters=PEND_FILTERS, por_analizar=por_analizar)
 
 
 # ---------- subida en lote ----------
@@ -886,7 +897,7 @@ def importar_analizar():
                 done += 1
     _refresh_rules()
     flash(f"Analizados {done} guiones" + (f". Error de Claude: {err}" if err else "."))
-    return redirect(url_for("importar"))
+    return redirect(url_for("pendientes") if request.form.get("next") == "pendientes" else url_for("importar"))
 
 
 @app.post("/importar/metricool")

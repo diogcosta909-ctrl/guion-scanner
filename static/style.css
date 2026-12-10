@@ -47,7 +47,7 @@ details summary{cursor:pointer;color:var(--acc);font-weight:600;padding:4px 0}
 .chips{position:sticky;top:0;z-index:8;display:flex;gap:6px;overflow-x:auto;padding:8px 16px;margin:0 -16px 12px;background:rgba(11,13,18,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}.chips a{flex:none;padding:6px 13px;border-radius:99px;background:var(--card2);border:1px solid var(--line);color:var(--mut);font-size:13px}
 .chips a.on{background:var(--acc);color:#1a1200;border-color:var(--acc);font-weight:700}
-.sec{scroll-margin-top:56px;margin-bottom:6px}.js .sec{display:none}.js .sec.on{display:block}.sec>h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);margin:18px 0 8px}
+section.sec{scroll-margin-top:56px;margin-bottom:6px}.js section.sec{display:none}.js section.sec.on{display:block}section.sec>h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);margin:18px 0 8px}
 .hl{display:flex;gap:12px;align-items:center}.hl .cv{width:64px;flex:none}.hl b{display:block}.up{color:var(--ok)}.dn{color:var(--bad)}
 .th{width:48px;flex:none}.hd{display:flex;gap:14px;align-items:flex-start}.hd .cv{width:92px;flex:none}
 

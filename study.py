@@ -25,10 +25,21 @@ Responde SOLO con un JSON con estas claves:
 - confianza: "baja" | "media" | "alta"
 - datos_que_faltan: lista (p. ej. "curva de retención", "% Para ti", "guion")"""
 
-SUMMARY_SYSTEM = """Eres el estratega de contenido de una cuenta de TikTok. Recibes el estudio de cada vídeo (veredicto, resumen y aprendizajes), los patrones numéricos detectados y las reglas manuales del dueño. Redacta el resumen de lo que funciona y lo que no, y las reglas del playbook.
+ACCOUNT_SYSTEM = """Eres el analista de la CUENTA de TikTok @escribirconpinti (series POV interactivas). Estudias la cuenta como un todo, SIN mirar guiones concretos: solo números agregados de vídeos con datos completos (vistas, % Para ti, % visto completo, retención, origen del público, serie, hora, duración, tipo de gancho/dilema) y los patrones estadísticos ya calculados. Responde qué series, horas, duraciones y formatos mueven la cuenta, cómo evoluciona (tendencia), de dónde viene el público, cómo es la curva de retención típica y dónde está el techo y el suelo. El % «Para ti» alto es lo más valioso. Cada punto debe citar el dato y el número de vídeos (n); con n<5 es hipótesis. No inventes datos ni mezcles causas con correlaciones.
+Responde SOLO con un JSON:
+- resumen: 2-3 frases sobre el estado de la cuenta
+- fortalezas: lista de {"punto","evidencia"} (máx. 6)
+- debilidades: lista de {"punto","evidencia"} (máx. 6)
+- series: lista de {"serie","lectura"} (qué hace cada serie respecto a la cuenta)
+- audiencia: 1-2 frases sobre el origen del público y el «Para ti»
+- retencion: 1-2 frases sobre la curva media y dónde se pierde la gente
+- tendencia: 1-2 frases sobre si mejora o empeora con el tiempo
+- vacios: lista de datos que faltan para concluir mejor"""
+
+SUMMARY_SYSTEM = """Eres el estratega de contenido de una cuenta de TikTok. Haces el ESTUDIO FINAL juntando dos estudios previos: (1) el de cada vídeo (veredicto, resumen y aprendizajes de los guiones) y (2) el de la cuenta (patrones agregados de series, horas, duraciones, audiencia, retención y tendencia), más los patrones numéricos y las reglas manuales del dueño. Cruza ambos: lo que sale en los dos estudios es lo más fiable; lo que solo sale en uno es hipótesis; si se contradicen, dilo. Redacta el resumen de lo que funciona y lo que no, y las reglas del playbook.
 Reglas: cada punto debe apoyarse en varios vídeos (cita cuántos); lo que salga de 1-2 vídeos es hipótesis. No contradigas las reglas manuales. El % «Para ti» alto es lo más valioso. Sé concreto y breve. No inventes datos.
 Responde SOLO con un JSON:
-- funciona: lista de {"punto": "...", "evidencia": "vídeos o datos que lo respaldan"} (máx. 6)
+- funciona: lista de {"punto": "...", "evidencia": "vídeos o datos que lo respaldan y si viene del estudio de vídeos, del de cuenta o de ambos"} (máx. 6)
 - no_funciona: lista igual (máx. 6)
 - reglas: lista de {"text": "regla accionable para escribir el próximo guion", "confidence": "débil" | "hipótesis" | "probable", "evidence_n": número de vídeos} (máx. 8)
 - experimentos: lista de hasta 3 pruebas para los próximos vídeos que resolverían dudas
@@ -173,7 +184,13 @@ def _run():
 
         with ThreadPoolExecutor(max_workers=3) as pool:
             list(pool.map(one, todo))
-        if counters["done"]:
+        if counters["done"] or not (db.get_settings().get("study_account")):
+            _set(phase="cuenta")
+            try:
+                account_study()
+            except Exception as exc:
+                _set(error=f"Cuenta: {str(exc)[:160]}")
+        if counters["done"] or not (db.get_settings().get("study_summary")):
             _set(phase="resumiendo")
             try:
                 summarize()
@@ -189,8 +206,68 @@ def _run():
         _set(running=False, phase="fin")
 
 
-# ---------- resumen global y reglas ----------
+# ---------- estudio de la cuenta ----------
+def _med(vals):
+    vals = [v for v in vals if v is not None]
+    return round(statistics.median(vals), 2) if vals else None
+
+
+def account_stats(data):
+    views = sorted(r["views"] for r in data if r.get("views"))
+    q = lambda p: views[min(len(views) - 1, int(p * len(views)))] if views else None
+    out = {"videos": len(data), "vistas": {"min": views[0], "p25": q(.25), "mediana": q(.5), "p75": q(.75), "p90": q(.9), "max": views[-1]} if views else None}
+    series = {}
+    for r in data:
+        series.setdefault(r["series"] or "sin serie", []).append(r)
+    out["por_serie"] = {k: {"n": len(v), "mediana_vistas": _med([r["views"] for r in v]), "mediana_para_ti_pct": _med([r["m"].get("fyp_pct") for r in v]),
+                           "mediana_completo_pct": _med([r["m"].get("full_watch_pct") for r in v]), "mediana_ret14_pct": _med([r["m"].get("ret14") for r in v])}
+                        for k, v in series.items()}
+    for key in ("franja", "finde", "dur_tramo", "hook_type", "dilema_type", "open_loop"):
+        g = {}
+        for ok in ("views", "fyp_pct", "full_watch_pct"):
+            for name, med, n in insights.group_median(data, key, ok, minimum=2):
+                g.setdefault(name, {"n": n})[f"mediana_{ok}"] = round(med, 2)
+        if g:
+            out[f"por_{key}"] = g
+    src = {}
+    for k in insights.SOURCE_LABELS:
+        vals = [r["sources"].get(k) for r in data if r.get("sources") and r["sources"].get(k) is not None]
+        if vals:
+            src[insights.SOURCE_LABELS[k]] = round(statistics.fmean(vals), 1)
+    out["origen_publico_medio_pct"] = src
+    out["curva_retencion_media"] = [{"s": c["t"], "pct": round(c["pct"], 1), "n": c["n"]} for c in insights.avg_curve(data)]
+    chron = sorted((r for r in data if r.get("published_at") and r.get("views")), key=lambda r: r["published_at"])
+    if len(chron) >= 6:
+        k = len(chron) // 3
+        out["tendencia_mediana_vistas"] = {"primer_tercio": _med([r["views"] for r in chron[:k]]), "tercio_medio": _med([r["views"] for r in chron[k:2 * k]]),
+                                           "ultimo_tercio": _med([r["views"] for r in chron[2 * k:]])}
+    rank = sorted((r for r in data if r.get("views")), key=lambda r: -r["views"])
+    row = lambda r: {"titulo": r["title"], "serie": r["series"], "vistas": r["views"], "para_ti_pct": r.get("fyp_pct"), "completo_pct": r["m"].get("full_watch_pct")}
+    out["top5"], out["bottom5"] = [row(r) for r in rank[:5]], [row(r) for r in rank[-5:]]
+    out["patrones_estadisticos"] = [i["text"] for i in insights.generate_insights(data)]
+    return out
+
+
+def account_study():
+    data = [r for r in insights.rows() if not insights.missing(r) and r.get("views")]
+    if len(data) < 3:
+        raise ValueError("Hacen falta al menos 3 vídeos completos")
+    raw = analyzer._ask(ACCOUNT_SYSTEM, json.dumps(account_stats(data), ensure_ascii=False, default=str), max_tokens=3000, model=MODEL)
+
+    def pts(k, n):
+        return [{"punto": str(x["punto"]).strip(), "evidencia": str(x.get("evidencia", "")).strip()} for x in raw.get(k) or []
+                if isinstance(x, dict) and str(x.get("punto", "")).strip()][:n]
+    res = {"resumen": str(raw.get("resumen") or "").strip(), "fortalezas": pts("fortalezas", 6), "debilidades": pts("debilidades", 6),
+           "series": [{"serie": str(x["serie"]).strip(), "lectura": str(x.get("lectura", "")).strip()} for x in raw.get("series") or [] if isinstance(x, dict) and x.get("serie")][:8],
+           "audiencia": str(raw.get("audiencia") or "").strip(), "retencion": str(raw.get("retencion") or "").strip(), "tendencia": str(raw.get("tendencia") or "").strip(),
+           "vacios": [str(x).strip() for x in raw.get("vacios") or [] if str(x).strip()][:6], "n": len(data), "at": datetime.now(timezone.utc).isoformat()}
+    db.save_settings({"study_account": res})
+    return res
+
+
+# ---------- estudio final (vídeos + cuenta) ----------
 def summarize():
+    """Estudio final: junta el estudio de cada vídeo y el de la cuenta."""
     data = [r for r in insights.rows() if r.get("study") and not insights.missing(r)]
     if len(data) < 3:
         raise ValueError("Hacen falta al menos 3 vídeos completos estudiados")
@@ -200,7 +277,7 @@ def summarize():
               "confianza": r["study"]["confianza"]} for r in data[:80]]
     manual = [x["text"] for x in db.query("SELECT text FROM rules WHERE source = 'manual' AND active")]
     auto = [i["text"] for i in insights.generate_insights(insights.rows())]
-    raw = analyzer._ask(SUMMARY_SYSTEM, json.dumps({"videos": table, "patrones_numericos": auto, "reglas_manuales": manual}, ensure_ascii=False),
+    raw = analyzer._ask(SUMMARY_SYSTEM, json.dumps({"estudio_por_video": table, "estudio_de_la_cuenta": db.get_settings().get("study_account") or "no disponible", "patrones_numericos": auto, "reglas_manuales": manual}, ensure_ascii=False),
                         max_tokens=3500, model=MODEL)
 
     def items(k, n):
@@ -212,7 +289,7 @@ def summarize():
     summary = {"funciona": items("funciona", 6), "no_funciona": items("no_funciona", 6),
                "experimentos": [str(x).strip() for x in (raw.get("experimentos") or []) if str(x).strip()][:3],
                "vacios": [str(x).strip() for x in (raw.get("vacios") or []) if str(x).strip()][:6],
-               "n": len(data), "at": datetime.now(timezone.utc).isoformat()}
+               "n": len(data), "con_cuenta": bool(db.get_settings().get("study_account")), "at": datetime.now(timezone.utc).isoformat()}
     rules = [r for r in raw.get("reglas") or [] if isinstance(r, dict) and str(r.get("text", "")).strip()][:8]
     db.save_settings({"study_summary": summary})
     db.query("DELETE FROM rules WHERE source = 'claude'")

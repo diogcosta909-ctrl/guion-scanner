@@ -585,7 +585,7 @@ def playbook():
     cov = insights.coverage(data)
     cov["views"] = len(with_data)
     n_studied = sum(1 for r in data if r.get("study") and not insights.missing(r))
-    return render_template("playbook.html", rules=rules, cov=cov, top=ranked[:5], summary=db.get_settings().get("study_summary") or {},
+    return render_template("playbook.html", rules=rules, cov=cov, top=ranked[:5], summary=db.get_settings().get("study_summary") or {}, account=db.get_settings().get("study_account") or {},
                            job=study.status(), running=study.is_running(), n_studied=n_studied, n_pending=len(study.pending()), n_incomplete=study.incomplete(),
                            bottom=ranked[-5:][::-1] if len(ranked) > 10 else [])
 
@@ -627,9 +627,19 @@ def estudio_estado():
 @app.post("/estudio/resumen")
 def estudio_resumen():
     try:
-        flash(f"Resumen actualizado y {study.summarize()[1]} reglas redactadas.")
+        flash(f"Estudio final actualizado y {study.summarize()[1]} reglas redactadas.")
     except Exception as exc:
-        flash(f"No pude resumir: {exc}")
+        flash(f"No pude hacer el estudio final: {exc}")
+    return redirect(url_for("playbook"))
+
+
+@app.post("/estudio/cuenta")
+def estudio_cuenta():
+    try:
+        r = study.account_study()
+        flash(f"Estudio de cuenta hecho con {r['n']} vídeos completos.")
+    except Exception as exc:
+        flash(f"No pude estudiar la cuenta: {exc}")
     return redirect(url_for("playbook"))
 
 

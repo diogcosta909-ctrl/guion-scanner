@@ -44,6 +44,12 @@ def build_prompt(series_id, idea, n, st):
         parts.append("ESTUDIO DE LA IA SOBRE LA CUENTA (lo aprendido vídeo a vídeo):\n" +
                      "\n".join(f"+ FUNCIONA: {x['punto']} ({x['evidencia']})" for x in summ.get("funciona", [])) + "\n" +
                      "\n".join(f"- NO FUNCIONA: {x['punto']} ({x['evidencia']})" for x in summ.get("no_funciona", [])))
+    acc = db.get_settings().get("study_account") or {}
+    if acc.get("resumen"):
+        parts.append("ESTUDIO DE LA CUENTA (visión global):\n" + acc["resumen"] + "\n" +
+                     "\n".join(f"+ {x['punto']}" for x in acc.get("fortalezas", [])[:4]) + "\n" +
+                     "\n".join(f"- {x['punto']}" for x in acc.get("debilidades", [])[:4]) +
+                     (f"\nRetención: {acc['retencion']}" if acc.get("retencion") else ""))
     parts.append(f"OBJETIVO: entre {lo} y {hi} s de vídeo (unas {int(lo * 2.3)}-{int(hi * 2.5)} palabras sumando todas las "
                  f"líneas L), giro emocional antes del segundo {st['reveal_max_s']}, lección de {st['lesson_max_s']} s como máximo, "
                  "cierre con dilema sin respuesta correcta.")

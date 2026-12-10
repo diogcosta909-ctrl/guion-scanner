@@ -328,6 +328,11 @@ def _run(stage="solo"):
 
         with ThreadPoolExecutor(max_workers=3) as pool:
             list(pool.map(one, todo))
+        if stage == "solo" and counters["done"]:
+            try:
+                insights.refresh_auto_rules()   # los patrones detectados se recalculan con la estructura recién clasificada
+            except Exception:
+                pass
     except Exception as exc:
         _set(error=str(exc)[:200])
     finally:

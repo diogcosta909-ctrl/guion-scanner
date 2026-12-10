@@ -259,7 +259,7 @@ def pending(stage="solo", data=None):
     ok = [r for r in data if not insights.missing(r)]
     fresh = lambda r: r.get("study_sig") == signature(r)
     if stage == "solo":
-        return [r for r in ok if not _has(r, "solo") or not fresh(r)]
+        return [r for r in ok if not _has(r, "solo") or not fresh(r) or not r["study"]["solo"].get("etiquetas")]   # sin etiquetas = estudio antiguo: se rehace
     if not FASES_2_3 or len(ok) < MIN_COMPARE:
         return []
     if stage == "comparacion":

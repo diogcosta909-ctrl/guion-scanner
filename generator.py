@@ -70,9 +70,18 @@ def build_prompt(series_id, idea, n, st, dia=None):
         m = re.search(r"dura[^\n]*?(\d{2})\s*(?:a|–|-)\s*(\d{2})\s*s\b", grules)
         if m and max(lo, int(m.group(1))) <= min(hi, int(m.group(2))):
             lo, hi = max(lo, int(m.group(1))), min(hi, int(m.group(2)))
+    cierre = st.get("cierre") or "dilema"
+    CIERRES = {"dilema": "cierre con dilema sin respuesta correcta.",
+               "pregunta": "CIERRE SIN VOTACIÓN: la última línea es una pregunta abierta que invite a comentar (que se entienda sola); el campo closing va vacío: [].",
+               "nada": "CIERRE SIN PREGUNTA NI VOTACIÓN: el vídeo termina con un remate redondo (emoción o giro final); el campo closing va vacío: []."}
+    head = ([f"SERIE: {serie['name']}",
+             f"BIBLIA DE LA SERIE:\n{serie['bible'].strip() or '(sin definir: respeta el estilo de los episodios anteriores)'}"]
+            if not st.get("suelto") else
+            ["VÍDEO SUELTO: no pertenece a ninguna serie. Es una historia completa y cerrada que se entiende sola, sin «Día N» ni continuará. "
+             "Personajes, lugar y tema LIBRES: inventa los que mejor sirvan a la idea (no uses a Mateo ni a personajes de las series salvo que la idea lo pida). "
+             "Título sin número de día."])
     parts = [
-        f"SERIE: {serie['name']}",
-        f"BIBLIA DE LA SERIE:\n{serie['bible'].strip() or '(sin definir: respeta el estilo de los episodios anteriores)'}",
+        *head,
         "CHECKLIST:\n" + "\n".join(f"- {l}" for l in str(st["checklist"]).splitlines() if l.strip()),
     ]
     parts.extend(knowledge_parts())
@@ -80,7 +89,7 @@ def build_prompt(series_id, idea, n, st, dia=None):
     wps = analyzer.WPS_DEFAULT
     parts.append(f"OBJETIVO: el vídeo debe durar MÍNIMO {lo} s y MÁXIMO {hi} s, sin excepciones (se calcula a {wps} palabras por segundo: "
                  f"suma de TODAS las líneas L entre {int(lo * wps + .999)} y {int(hi * wps)} palabras; cuéntalas antes de responder), giro emocional antes del segundo {st['reveal_max_s']}, lección de {st['lesson_max_s']} s como máximo, "
-                 "cierre con dilema sin respuesta correcta.")
+                 + CIERRES.get(cierre, CIERRES["dilema"]))
     if data:
         parts.append("EPISODIOS ANTERIORES (no repitas ideas, escenas ni frases):\n" +
                      "\n".join(f"- {r['title']}" for r in data[:12]))
@@ -153,6 +162,12 @@ def score_variant(script, st):
              "ok": t.get("lesson_s") is None or t["lesson_s"] <= st["lesson_max_s"],
              "value": "—" if t.get("lesson_s") is None else f"{t['lesson_s']:.0f} s"},
         ]
+    cierre = st.get("cierre") or "dilema"
+    if cierre != "dilema":
+        checks = [c for c in checks if c["label"] != "Cierra con dilema"]
+        if cierre == "pregunta" and lines:
+            last = str(script).strip().splitlines()[-1]
+            checks.append({"label": "Cierra con pregunta para comentarios", "ok": "?" in last, "value": ""})
     score = round(100 * sum(c["ok"] for c in checks) / len(checks))
     return {"features": feats, "checks": checks, "score": score, "note": note}
 
@@ -365,6 +380,11 @@ def _review(v, sc, others, st, repeated, gc=None):
                                     "leccion_s": t.get("lesson_s"), "lineas_leccion": ai.get("lesson_lines"), "linea_dilema": ai.get("dilema_line")},
                "conflictos_de_otras_variantes": others,
                "OBLIGATORIO": "esta variante repite la historia de otra: cambia su conflicto central" if repeated else None}
+    if (st.get("cierre") or "dilema") != "dilema":
+        payload["CIERRE"] = ("sin votación: la última línea es una pregunta abierta para comentarios; closing = []" if st["cierre"] == "pregunta"
+                             else "sin pregunta ni votación: remate redondo; closing = []") + " (ignora la regla 4 del dilema)"
+    if st.get("suelto"):
+        payload["VIDEO_SUELTO"] = "historia completa y cerrada, sin serie ni «Día N»"
     if gc:
         payload["guia"] = {"votaciones": gc.get("votos") or None, "dia": gc["texto"], "reglas_fijas": gc["reglas"][:6000], "dias_siguientes_NO_adelantar": gc["siguientes"]}
     return analyzer._ask(REVIEW_SYSTEM + (GUIDE_REVIEW if gc else ""), json.dumps(payload, ensure_ascii=False, default=str), max_tokens=4000, model=GEN_MODEL, extra=guia.NO_THINK)
@@ -390,7 +410,7 @@ def _refine(v, others, st, deadline, repeated=False, gc=None):
         if not analyzer.parse_script(script):
             continue
         cand = {**cur, "script": script, "title": str(res.get("title") or cur["title"]),
-                "closing": [str(c) for c in (res.get("closing") or cur.get("closing") or [])][:2]}
+                "closing": [] if (st.get("cierre") or "dilema") != "dilema" else [str(c) for c in (res.get("closing") or cur.get("closing") or [])][:2]}
         cand.update(_score(cand, st, gc))
         notes += [str(x) for x in res.get("cambios") or []][:4]
         open_issues = [str(x) for x in res.get("problemas_restantes") or [] if str(x).strip()]
@@ -418,7 +438,7 @@ def generate(series_id, idea, n, st, dia=None):
     variants = variants[:max(1, n)]
     for v in variants:
         v["script"] = str(v["script"]).strip()
-        v["closing"] = [str(c) for c in (v.get("closing") or [])][:2]
+        v["closing"] = [] if (st.get("cierre") or "dilema") != "dilema" else [str(c) for c in (v.get("closing") or [])][:2]
     repeated = [False] * len(variants) if gc else [any(_similar(v["script"], variants[j]["script"]) > 0.5 for j in range(i)) for i, v in enumerate(variants)]
     conflicts = [] if gc else [str(v.get("conflicto") or v.get("why") or "")[:160] for v in variants]
     deadline = started + BUDGET_S

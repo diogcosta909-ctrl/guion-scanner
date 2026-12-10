@@ -718,20 +718,25 @@ def generar():
     if request.method == "POST":
         sid = request.form.get("series_id", type=int)
         idea = request.form.get("idea", "")
-        if request.form.get("dia", type=int):
+        suelto = sid == -1
+        if suelto:
+            sid = db.query("INSERT INTO series(name) VALUES ('Vídeos sueltos') ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id", one=True)["id"]
+            cierre = request.form.get("cierre", "dilema")
+            st = {**st, "suelto": True, "cierre": cierre if cierre in ("dilema", "pregunta", "nada") else "dilema"}
+        if not suelto and request.form.get("dia", type=int):
             idea = f"[Episodio {request.form.get('dia', type=int)}] {idea}".strip()
         n = min(max(request.form.get("n", type=int) or int(st["variants"]), 1), 5)
         if not sid:
             flash("Elige una serie (créala en Series si no existe).")
             return redirect(url_for("generar"))
-        dia_n, gan = request.form.get("dia", type=int), request.form.get("ganadora", "").strip()
+        dia_n, gan = (None if suelto else request.form.get("dia", type=int)), request.form.get("ganadora", "").strip()
         if dia_n and dia_n > 1 and gan:
             w = (db.query("SELECT guide_winners FROM series WHERE id = %s", (sid,), one=True) or {}).get("guide_winners") or {}
             w[str(dia_n - 1)] = gan
             db.query("UPDATE series SET guide_winners = %s WHERE id = %s", (db.json_(w), sid))
         gid = db.query("INSERT INTO generations(series_id, idea, variants, status) VALUES (%s, %s, '[]', 'running') RETURNING id",
                        (sid, idea), one=True)["id"]
-        threading.Thread(target=_generar_bg, args=(gid, sid, idea, n, st, request.form.get("dia", type=int)), daemon=True).start()
+        threading.Thread(target=_generar_bg, args=(gid, sid, idea, n, st, None if suelto else request.form.get("dia", type=int)), daemon=True).start()
         return redirect(url_for("generacion", gid=gid))
     guides = {}
     for r in db.query("SELECT id, name, guide, guide_review, guide_at, guide_rules FROM series WHERE guide <> ''"):

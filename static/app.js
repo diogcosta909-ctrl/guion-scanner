@@ -36,3 +36,6 @@ const panels=[...document.querySelectorAll('[data-gsid]')];if(!panels.length)ret
 const upd=()=>{panels.forEach(p=>p.hidden=p.dataset.gsid!=sel.value)};
 const open=()=>{const p=panels.find(p=>!p.hidden);if(!p||!dia||!dia.value)return;const d=p.querySelector('details.gd[data-dia="'+dia.value+'"]');if(d){p.querySelector('details.gall').open=true;p.querySelectorAll('details.gd').forEach(x=>x.open=x===d);d.scrollIntoView({block:'nearest'})}};
 sel.addEventListener('change',()=>{upd();open()});if(dia)dia.addEventListener('input',open);upd()})();
+
+(function(){const sel=document.querySelector('select[name=series_id]');if(!sel)return;const bl=[...document.querySelectorAll('[data-solo]')];if(!bl.length)return;
+const upd=()=>{const s=sel.value==='-1';bl.forEach(b=>b.hidden=(b.dataset.solo==='suelto')!==s)};sel.addEventListener('change',upd);upd()})();

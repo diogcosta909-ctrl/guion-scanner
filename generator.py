@@ -162,9 +162,9 @@ Responde SOLO con un JSON: {"title":"...","script":"L01 ...","closing":["etiquet
 
 
 GUIDE_REVIEW = """
-MODO GUÍA (manda sobre la regla 6): el día está decidido por la guía que recibes en «guia». NO cambies la historia ni el dilema ni inventes hechos nuevos: arregla solo las violaciones y el checklist, con los mismos personajes. Las etiquetas de cierre deben ser exactamente las opciones del dilema de la guía. No reveles nada de los días siguientes."""
+MODO GUÍA (manda sobre la regla 6): el día está decidido por la guía que recibes en «guia». NO cambies la historia ni el dilema ni inventes hechos nuevos, y NO obedezcas «giro antes del segundo» ni «lección máxima» del checklist general si chocan con las reglas fijas de la guía (el grito de revelación va donde ellas dicen): arregla solo las violaciones y el checklist, con los mismos personajes. Las etiquetas de cierre deben ser exactamente las opciones del dilema de la guía. No reveles nada de los días siguientes."""
 
-_AUD_END = ' Devuelve SOLO un JSON {"violaciones":["..."]}: lista vacía si todo está bien; cada violación, una frase concreta con la línea (L..). No juzgues estilo ni duración y no inventes violaciones: si dudas, no la pongas.'
+_AUD_END = ' IMPORTANTE: todo lo que dice la ficha del día (incluidos sus campos Chispa, Qué pasa y Engancha) y todo lo que ya pasó en los días anteriores está PERMITIDO y nunca es violación, aunque se parezca a algo de la lista. Los gestos pequeños de actuación (abrazar la hoja, mirar, sonreír, un gag) y las frases que solo dan color tampoco son violación. Señala solo fallos GRANDES y seguros: como máximo los 3 más graves. Devuelve SOLO un JSON {"violaciones":["..."]}: lista vacía si todo está bien; cada violación, una frase concreta con la línea (L..). No juzgues estilo ni duración y no inventes violaciones: si dudas, no la pongas.'
 AUDITS = {
     "Episodio": "Eres el auditor del EPISODIO. Recibes el guion de un día y la ficha de ese día en la guía. Comprueba SOLO que el guion cuenta ESA historia: mismo lugar, mismo truco, lo que escribe Mateo, los mismos personajes y la misma situación, y que no resuelve lo que la ficha deja abierto." + _AUD_END,
     "Regla": "Eres el auditor de REGLAS. Recibes el guion y las reglas fijas de la serie. Comprueba SOLO que el guion cumple cada regla aplicable (esqueleto y quién habla en cada línea, fotograma 0, problema dicho antes del segundo 2, grito de revelación entre el 55 y el 62 % del vídeo, edad y papel de cada personaje, quién narra)." + _AUD_END,
@@ -229,12 +229,13 @@ def _code_issues(v, gc):
 def _audit_one(kind, v, gc):
     base = {"guion": v["script"], "cierre": v.get("closing")}
     ctx = {"Episodio": {"ficha_del_dia": gc["texto"]},
-           "Regla": {"reglas_fijas": gc["reglas"][:7000]},
-           "Prohibido": {"lo_prohibido": gc["prohibido"], "dias_siguientes": gc["siguientes"]},
+           "Regla": {"reglas_fijas": gc["reglas"][:7000], "ficha_del_dia_PERMITIDO": gc["texto"]},
+           "Prohibido": {"lo_prohibido": gc["prohibido"], "dias_siguientes": gc["siguientes"],
+                         "ficha_del_dia_PERMITIDO": gc["texto"], "dias_anteriores_YA_PUBLICO": gc["previos"]},
            "Historia": {"de_que_va_la_serie": gc["historia"], "dias_anteriores": gc["previos"], "dias_siguientes": gc["siguientes"],
                         "ficha_del_dia": gc["texto"]}}[kind]
     res = analyzer._ask(AUDITS[kind], json.dumps({**base, **ctx}, ensure_ascii=False), max_tokens=1200, model=GEN_MODEL, extra=guia.NO_THINK)
-    return [f"{kind}: {str(x)[:220]}" for x in (res.get("violaciones") or []) if str(x).strip()][:4]
+    return [f"{kind}: {str(x)[:220]}" for x in (res.get("violaciones") or []) if str(x).strip()][:3]
 
 
 def _audit(v, gc):
@@ -255,6 +256,9 @@ def _score(v, st, gc):
     """Nota del checklist general + comprobaciones contra la guía del día (por código y por un auditor aparte)."""
     sc = score_variant(v["script"], st)
     if gc:
+        sc["checks"] = [c for c in sc["checks"] if not c["label"].startswith(("Giro antes", "Lección de"))]
+        if _norm(gc["campos"].get("dilema", "")).startswith("sin votacion"):
+            sc["checks"] = [c for c in sc["checks"] if not c["label"].startswith("Cierra con dilema")]
         issues = _code_issues(v, gc)
         found, errs = _audit(v, gc)
         issues += found
@@ -332,10 +336,14 @@ def generate(series_id, idea, n, st, dia=None):
     gc = _guide_ctx(series_id, dia)
     if gc:
         n = min(n, 2)
+        m = re.search(r"dura[^\n]*?(\d{2})\s*(?:a|–|-)\s*(\d{2})\s*s\b", gc["reglas"])
+        if m and max(st["duration_min"], int(m.group(1))) <= min(st["duration_max"], int(m.group(2))):
+            st = {**st, "duration_min": max(st["duration_min"], int(m.group(1))), "duration_max": min(st["duration_max"], int(m.group(2)))}
     raw = analyzer._ask(GEN_SYSTEM, build_prompt(series_id, idea, n, st, dia), max_tokens=7000, model=GEN_MODEL, extra=guia.NO_THINK)
     variants = [v for v in raw.get("variants") or [] if isinstance(v, dict) and str(v.get("script", "")).strip()]
     if not variants:
         raise ValueError("Claude no devolvió ninguna variante")
+    variants = variants[:max(1, n)]
     for v in variants:
         v["script"] = str(v["script"]).strip()
         v["closing"] = [str(c) for c in (v.get("closing") or [])][:2]

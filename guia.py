@@ -402,3 +402,28 @@ def _run(series_id, text, published=0):
         _set(error=str(exc)[:300])
     finally:
         _set(running=False)
+
+
+# ---------- un agente por parte ----------
+PART_AGENTS = {
+    "historia": "Eres el agente de HISTORIA de una serie cerrada de vídeos. Recibes de qué va la serie (arco, fases, ritmo) y todos los días de la guía. Señala SOLO: días que no encajan en su fase del arco, huecos o saltos de ritmo, falta de continuidad entre días, giros que sobran o faltan, y si el final paga lo prometido. Cada problema con el día (o null) y un arreglo concreto y corto.",
+    "reglas": "Eres el agente de REGLAS de una serie de vídeos. Recibes las reglas y todos los días de la guía. Señala SOLO: reglas que se contradicen o son ambiguas, y días de la guía cuya ficha incumple alguna regla (dilema o palabras de más de 25 caracteres, duración, personajes, esqueleto…). Cada problema con el día (o null) y un arreglo concreto y corto.",
+    "prohibido": "Eres el agente de PROHIBIDO de una serie de vídeos. Recibes la lista de lo prohibido y todos los días de la guía. Recorre CADA día y señala SOLO los que hacen, dicen, insinúan o adelantan algo prohibido (incluye revelaciones fuera de fecha y lugares vetados). Cada problema con el día y un arreglo concreto y corto.",
+}
+
+
+def revisar_parte(series_id, kind):
+    p = parts(series_id)
+    texto = {"historia": p["historia"], "reglas": p["reglas"], "prohibido": p["prohibido"]}[kind]
+    if not texto:
+        raise ValueError("Esta parte está vacía: escríbela y guárdala primero.")
+    dias = "\n\n".join(d["texto"] for d in p["dias"])[:30000]
+    res = analyzer._ask(PART_AGENTS[kind] + ' Responde SOLO con un JSON {"resumen":"una frase","problemas":[{"dia":N,"motivo":"...","arreglo":"..."}]} (lista vacía si todo está bien; no inventes problemas).',
+                        f"{kind.upper()}:\n{texto}\n\nDÍAS DE LA GUÍA:\n{dias}", 3500, generator.GEN_MODEL, NO_THINK)
+    out = {"resumen": str(res.get("resumen") or "")[:400],
+           "problemas": [{"dia": x.get("dia"), "motivo": str(x.get("motivo") or "")[:300], "arreglo": str(x.get("arreglo") or "")[:300]}
+                         for x in (res.get("problemas") or []) if isinstance(x, dict)][:15]}
+    rv = (db.query("SELECT guide_review FROM series WHERE id = %s", (series_id,), one=True) or {}).get("guide_review") or {}
+    rv.setdefault("partes", {})[kind] = out
+    db.query("UPDATE series SET guide_review = %s WHERE id = %s", (db.json_(rv), series_id))
+    return out

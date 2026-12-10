@@ -3,6 +3,16 @@
 {% if running %}<div class="card" data-guia="1"><h2>Corrigiendo la guía…</h2><p class="sub st">Empezando…</p><p class="sub">Puedes salir de la pantalla: sigue en segundo plano.</p></div>
 {% elif interrupted %}<div class="card"><span class="hd bad">Corrección interrumpida</span><ul class="pts bad"><li>El servidor se reinició a mitad (pasa al publicar una actualización). La guía que pegaste está guardada sin corregir; toca «Volver a corregir» para lanzarla otra vez.</li></ul></div>
 {% elif job.error and job.series_id == (serie.id if serie else 0) %}<div class="card"><span class="hd bad">No pude corregirla</span><ul class="pts bad"><li>{{ job.error }}</li></ul></div>{% endif %}
+{% set sec = request.args.get('s','guia') %}
+{% if serie %}<div class="row" style="margin:8px 0;flex-wrap:wrap">{% for k,l in [('historia','📖 Historia'),('guia','🗺 Guía'),('reglas','📏 Reglas'),('prohibido','⛔ Prohibido')] %}<a class="btn sm {{ '' if sec==k else 'sec' }}" href="{{ url_for('guia_page', serie=serie.id, s=k) }}">{{ l }}{% if k=='historia' and serie.guide_story %} ✓{% elif k=='reglas' and serie.guide_rules %} ✓{% elif k=='prohibido' and serie.guide_forbidden %} ✓{% elif k=='guia' and serie.guide %} ✓{% endif %}</a>{% endfor %}</div>{% endif %}
+{% if serie and sec != 'guia' %}{% set meta = {'historia':('📖 Historia','Agente de Historia','Comprueba el arco: que cada día encaje en su fase, el ritmo, la continuidad y que no falten ni sobren giros.','guide_story','De qué va la serie, su arco por fases y su tono.'),'reglas':('📏 Reglas','Agente de Reglas','Busca reglas que se contradicen o son ambiguas y días de la guía que incumplen alguna.','guide_rules','Solo las reglas de formato y ritmo.'),'prohibido':('⛔ Prohibido','Agente de Prohibido','Recorre todos los días buscando algo prohibido: lo que se hace, se dice, se insinúa o se adelanta.','guide_forbidden','Solo lo que no puede pasar.')}[sec] %}
+<div class="card"><h2>{{ meta[0] }} · {{ serie.name }}</h2><p class="sub">{{ meta[4] }}</p>
+<form method="post" action="{{ url_for('guia_parte', sid=serie.id, campo=sec) }}"><textarea name="texto" rows="14" style="min-height:240px;font-family:inherit" placeholder="Escribe o pega aquí">{{ serie[meta[3]] }}</textarea>
+<div class="row"><button class="btn" type="submit">💾 Guardar</button></div></form></div>
+<div class="card"><h2>🤖 {{ meta[1] }}</h2><p class="sub">{{ meta[2] }} Es el agente que audita cada guion generado en esta parte.</p>
+<form method="post" action="{{ url_for('guia_revisar', sid=serie.id, campo=sec) }}" data-busy="El agente está leyendo los 21 días… (puede tardar un minuto)"><button class="btn sec" type="submit">🔍 Revisar con su agente</button></form>
+{% set rp = (serie.guide_review or {}).get('partes', {}).get(sec) %}{% if rp %}<p>{{ rp.resumen }}</p>{% if rp.problemas %}<ul class="pts bad">{% for x in rp.problemas %}<li>{% if x.dia %}Día {{ x.dia }}: {% endif %}{{ x.motivo }}{% if x.arreglo %} → <i>{{ x.arreglo }}</i>{% endif %}</li>{% endfor %}</ul>{% else %}<p class="sub">✓ Sin problemas.</p>{% endif %}{% endif %}</div>
+{% else %}
 <form class="card" method="post" data-busy="Enviando…">
 <label>Serie a la que pertenece</label>{{ series_field(names, serie.name if serie else '') }}
 <label>Pega la guía entera (todos los días con su dilema)</label>
@@ -12,14 +22,6 @@
 <div class="row"><button class="btn" type="submit">🔧 Corregir guía</button><button class="btn sec" type="submit" name="accion" value="guardar">💾 Guardar sin corregir</button></div></form>
 {% set done = rows|selectattr('has')|list %}
 {% if done %}<div class="card"><h2>Series con guía</h2><div class="row">{% for r in done %}<a class="btn sm {{ '' if serie and serie.id==r.id else 'sec' }}" href="{{ url_for('guia_page', serie=r.id) }}">✓ {{ r.name }}</a>{% endfor %}</div></div>{% endif %}
-{% if serie %}<div class="card"><h2>Partes de la serie · {{ serie.name }}</h2>
-<p class="sub">Cada parte se consulta por separado al generar y al auditar: <b>episodios</b> (la guía de días), <b>reglas</b>, <b>prohibido</b> y <b>la historia</b> (de qué va y su ritmo). Pega las tres con cabeceras REGLAS / PROHIBIDO / LA HISTORIA o escríbelas abajo.</p>
-<form method="post" action="{{ url_for('guia_partes', sid=serie.id) }}">
-<label class="sub">Pegar todo junto (opcional)</label><textarea name="todo" rows="4" placeholder="REGLAS&#10;…&#10;PROHIBIDO&#10;…&#10;LA HISTORIA&#10;…"></textarea>
-<label class="sub">📏 Reglas {{ '✓' if serie.guide_rules else '(usa las de la guía)' }}</label><textarea name="reglas" rows="6">{{ serie.guide_rules }}</textarea>
-<label class="sub">⛔ Prohibido {{ '✓' if serie.guide_forbidden else '(vacío)' }}</label><textarea name="prohibido" rows="6">{{ serie.guide_forbidden }}</textarea>
-<label class="sub">📖 La historia {{ '✓' if serie.guide_story else '(vacía)' }}</label><textarea name="historia" rows="6">{{ serie.guide_story }}</textarea>
-<button class="btn" type="submit">💾 Guardar partes</button></form></div>{% endif %}
 {% if serie and serie.guide %}{% set rv = serie.guide_review or {} %}
 <div class="card"><h2>{{ serie.name }} <span class="sub">· {{ ndays }} días · corregida {{ serie.guide_at|local }}</span></h2>
 {% if rv.fallidos %}<span class="hd bad">No se pudieron corregir</span><ul class="pts bad">{% for f in rv.fallidos %}<li>{{ f }}</li>{% endfor %}<li>Toca «Volver a corregir»: solo repite esos días.</li></ul>{% endif %}
@@ -39,4 +41,4 @@
 <form method="post" action="{{ url_for('guia_recorregir', sid=serie.id) }}" data-busy="Enviando…" class="row"><input type="number" name="publicados" min="0" value="{{ rv.publicados or '' }}" placeholder="publicados" style="width:110px"><button class="btn sm sec">Volver a corregir</button></form></div>
 <details style="margin-top:12px"><summary>Ver la guía original que pegaste</summary><pre>{{ serie.guide_orig }}</pre></details>
 <details><summary>Editar a mano y guardar</summary><form method="post" action="{{ url_for('guia_guardar', sid=serie.id) }}"><textarea name="guia" style="min-height:240px;font-family:inherit">{{ serie.guide }}</textarea><p><button class="btn sm">Guardar</button></p></form></details></div>
-{% endif %}{% endblock %}
+{% endif %}{% endif %}{% endblock %}

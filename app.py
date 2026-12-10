@@ -868,6 +868,27 @@ def guia_partes(sid):
     return redirect(url_for("guia_page", serie=sid))
 
 
+@app.post("/guia/<int:sid>/parte/<campo>")
+def guia_parte(sid, campo):
+    col = {"historia": "guide_story", "reglas": "guide_rules", "prohibido": "guide_forbidden"}.get(campo)
+    if not col:
+        return "Parte desconocida", 404
+    db.query(f"UPDATE series SET {col} = %s WHERE id = %s", (request.form.get("texto", "").strip(), sid))
+    flash("Guardado.")
+    return redirect(url_for("guia_page", serie=sid, s=campo))
+
+
+@app.post("/guia/<int:sid>/revisar/<campo>")
+def guia_revisar(sid, campo):
+    if campo not in guia.PART_AGENTS:
+        return "Parte desconocida", 404
+    try:
+        guia.revisar_parte(sid, campo)
+    except Exception as exc:
+        flash(f"El agente no pudo revisar: {exc}")
+    return redirect(url_for("guia_page", serie=sid, s=campo))
+
+
 @app.post("/guia/<int:sid>/guardar")
 def guia_guardar(sid):
     text = request.form.get("guia", "").strip()

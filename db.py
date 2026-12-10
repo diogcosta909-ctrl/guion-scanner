@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS snapshots (
 );
 CREATE INDEX IF NOT EXISTS snapshots_episode_idx ON snapshots(episode_id);
 ALTER TABLE episodes ADD COLUMN IF NOT EXISTS pred JSONB;
+ALTER TABLE episodes ADD COLUMN IF NOT EXISTS external_id TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS episodes_external_idx ON episodes(external_id) WHERE external_id IS NOT NULL;
 ALTER TABLE series ADD COLUMN IF NOT EXISTS bible TEXT NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS rules (
   id SERIAL PRIMARY KEY,

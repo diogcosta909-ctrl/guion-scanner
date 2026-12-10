@@ -50,8 +50,9 @@ def build_prompt(series_id, idea, n, st):
                    ("PEOR EPISODIO (evita sus fallos)", ranked[-1] if len(ranked) > 2 else None)]:
         if r:
             parts.append(f"{tag}: {r['title']} — {_fmt_metrics(r['m'])}\n{r['script']}")
-    if not ranked and data:
-        parts.append("EJEMPLO DE FORMATO:\n" + data[0]["script"])
+    sample = next((r for r in data if r["script"].strip()), None)
+    if not ranked and sample:
+        parts.append("EJEMPLO DE FORMATO:\n" + sample["script"])
     parts.append(f"IDEA PARA ESTE EPISODIO: {idea.strip() or 'propón tú una idea nueva y original'}")
     parts.append(f"Escribe {n} variantes MUY distintas entre sí (otro ángulo del giro y otro dilema).")
     return "\n\n".join(parts)

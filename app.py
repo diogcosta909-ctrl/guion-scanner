@@ -104,6 +104,8 @@ def _series_id(name):
 
 def _analyze(script, duration_s):
     lines = analyzer.parse_script(script)
+    if not lines and not script.strip():
+        return {}, 0
     ai = None
     if lines:
         try:
@@ -153,10 +155,11 @@ def panel():
            if r["m"]["ret14"] is not None and ((r["features"] or {}).get("timing") or {}).get("reveal_t") is not None]
     scatter = charts.scatter(pts, "momento del giro (s)", "retención a los 14 s")
     bar_items = [(r["title"][:22], r["m"]["full_watch_pct"]) for r in with_data if r["m"]["full_watch_pct"] is not None][:10]
+    top_views = sorted(with_data, key=lambda r: -r["views"])[:10]
     rules = db.query("""SELECT text, confidence, evidence_n FROM rules WHERE active
                         ORDER BY (source = 'manual') DESC, evidence_n DESC LIMIT 3""")
     return render_template("panel.html", kpi=kpi, avg_chart=avg_chart, scatter=scatter,
-                           bars=charts.bars(bar_items), rules=rules, recent=data[:5], curve=curve)
+                           bars=charts.bars(bar_items), vbars=charts.bars([(r["title"][:22], r["views"]) for r in top_views], ""), rules=rules, recent=data[:5], curve=curve)
 
 
 # ---------- episodios ----------
@@ -258,8 +261,12 @@ def borrar(eid):
 
 @app.post("/e/<int:eid>/reanalizar")
 def reanalizar(eid):
-    if not db.query("SELECT 1 FROM episodes WHERE id = %s", (eid,), one=True):
+    ep = db.query("SELECT script FROM episodes WHERE id = %s", (eid,), one=True)
+    if not ep:
         return "No existe ese episodio", 404
+    if not ep["script"].strip():
+        flash("Este episodio no tiene guion: pégalo en «Editar» para analizarlo.")
+        return redirect(url_for("episodio", eid=eid))
     _rebuild(eid, reclassify=True)
     _refresh_rules()
     return redirect(url_for("episodio", eid=eid))
@@ -507,3 +514,70 @@ def precision():
     errs = [abs(d["pred"]["value"] - d["real14"]) for d in done if d["pred"] and d["real14"] is not None]
     return render_template("precision.html", models=models, labels=predictor.TARGETS, done=done, n_pairs=len(pairs),
                            r=r_, hit=sum(errs) / len(errs) if errs else None, n_hit=len(errs))
+
+
+# ---------- importar desde Metricool ----------
+BUNDLED = os.path.join(os.path.dirname(__file__), "data", "metricool_tiktok.json")
+
+
+def _import_rows(rows, series_name="escribirconpinti (Metricool)"):
+    sid, new, upd = _series_id(series_name), 0, 0
+    for r in rows:
+        created = str(r.get("created") or "")
+        if len(created) != 14 or not created.isdigit():
+            continue
+        ext = "tt:" + created
+        pub = f"{created[:4]}-{created[4:6]}-{created[6:8]} {created[8:10]}:{created[10:12]}:{created[12:]}"
+        ep = db.query("SELECT id FROM episodes WHERE external_id = %s", (ext,), one=True)
+        title = str(r.get("title") or "Sin título").strip()[:200]
+        dur = analyzer.to_seconds(r.get("duration_s"))
+        if ep:
+            eid, upd = ep["id"], upd + 1
+            db.query("UPDATE episodes SET duration_s = COALESCE(duration_s, %s) WHERE id = %s", (dur, eid))
+        else:
+            eid, new = db.query(
+                """INSERT INTO episodes(series_id, title, script, duration_s, published_at, features, external_id)
+                   VALUES (%s, %s, '', %s, (%s)::timestamp AT TIME ZONE 'Europe/Andorra', '{}', %s) RETURNING id""",
+                (sid, title, dur, pub, ext), one=True)["id"], new + 1
+        db.query("DELETE FROM snapshots WHERE episode_id = %s AND label = 'metricool'", (eid,))
+        d = {k: analyzer.to_int(r.get(k)) for k in ("views", "likes", "comments", "shares", "saves")}
+        d["full_watch_pct"], d["avg_watch_s"] = analyzer.to_num(r.get("full_watch_pct")), analyzer.to_seconds(r.get("avg_watch_s"))
+        db.query("""INSERT INTO snapshots(episode_id, label, views, likes, comments, shares, saves, avg_watch_s,
+                        full_watch_pct, retention, raw) VALUES (%s,'metricool',%s,%s,%s,%s,%s,%s,%s,'[]',%s)""",
+                 (eid, d["views"], d["likes"], d["comments"], d["shares"], d["saves"], d["avg_watch_s"],
+                  d["full_watch_pct"], db.json_(r)))
+    _refresh_rules()
+    return new, upd
+
+
+@app.get("/importar")
+def importar():
+    try:
+        with open(BUNDLED, encoding="utf-8") as fh:
+            n = len(json.load(fh))
+    except Exception:
+        n = 0
+    pend = db.query("SELECT count(*) AS n FROM episodes WHERE script = ''", one=True)["n"]
+    return render_template("importar.html", n=n, pend=pend)
+
+
+@app.post("/importar/metricool")
+def importar_metricool():
+    with open(BUNDLED, encoding="utf-8") as fh:
+        new, upd = _import_rows(json.load(fh))
+    flash(f"Metricool: {new} vídeos nuevos, {upd} actualizados.")
+    return redirect(url_for("episodios"))
+
+
+@app.post("/importar/archivo")
+def importar_archivo():
+    f = request.files.get("archivo")
+    try:
+        rows = json.load(f)
+        assert isinstance(rows, list)
+    except Exception:
+        flash("El archivo debe ser una lista JSON con created, title, duration_s, views, likes, comments, shares.")
+        return redirect(url_for("importar"))
+    new, upd = _import_rows(rows)
+    flash(f"Archivo: {new} vídeos nuevos, {upd} actualizados.")
+    return redirect(url_for("episodios"))

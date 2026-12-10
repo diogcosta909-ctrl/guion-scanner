@@ -23,11 +23,19 @@ CHECKPOINTS = [1, 5, 10, 14, 20, 27, 35, 43, 55]
 ROWS_SQL = """
 SELECT e.id, e.title, e.script, e.pred, e.duration_s AS ep_duration, e.features, e.created_at, e.published_at,
        s.name AS series, s.id AS series_id,
-       sn.views, sn.likes, sn.comments, sn.shares, sn.saves, sn.avg_watch_s, sn.full_watch_pct,
-       sn.new_followers, sn.fyp_pct, sn.retention, sn.label AS snap_label, sn.taken_at
+       sn.views, sn.likes, sn.comments, sn.shares, sn.saves,
+       COALESCE(sn.avg_watch_s, sr.avg_watch_s) AS avg_watch_s,
+       COALESCE(sn.full_watch_pct, sr.full_watch_pct) AS full_watch_pct,
+       COALESCE(sn.new_followers, sr.new_followers) AS new_followers,
+       COALESCE(sn.fyp_pct, sr.fyp_pct) AS fyp_pct,
+       COALESCE(sr.retention, sn.retention) AS retention, sn.label AS snap_label, sn.taken_at
 FROM episodes e
 JOIN series s ON s.id = e.series_id
 LEFT JOIN LATERAL (SELECT * FROM snapshots WHERE episode_id = e.id ORDER BY taken_at DESC LIMIT 1) sn ON true
+LEFT JOIN LATERAL (SELECT avg_watch_s, full_watch_pct, new_followers, fyp_pct, retention FROM snapshots
+                   WHERE episode_id = e.id AND (full_watch_pct IS NOT NULL OR avg_watch_s IS NOT NULL
+                         OR jsonb_array_length(COALESCE(retention, '[]'::jsonb)) > 0)
+                   ORDER BY taken_at DESC LIMIT 1) sr ON true
 """
 
 

@@ -11,6 +11,7 @@
 {% if kpi.best %}<a class="card" style="display:block" href="{{ url_for('episodio', eid=kpi.best.id) }}"><span class="sub">🏆 Mejor episodio (% completo)</span><h2 style="margin:4px 0 0">{{ kpi.best.title }} · {{ kpi.best.m.full_watch_pct|num(1) }}%</h2></a>{% endif %}
 {% if avg_chart %}<div class="card"><h2>Retención media</h2>{{ avg_chart }}<div class="sub">Media de {{ kpi.with_data }} episodios con curva.</div></div>{% endif %}
 {% if scatter %}<div class="card"><h2>¿Importa cuándo llega el giro?</h2>{{ scatter }}<div class="sub">Cada punto es un episodio: momento estimado del giro vs retención a los 14 s.</div></div>{% endif %}
+{% if vbars %}<div class="card"><h2>Más vistos</h2>{{ vbars }}</div>{% endif %}
 {% if bars %}<div class="card"><h2>% que lo ve completo</h2>{{ bars }}</div>{% endif %}
 {% if rules %}<div class="card"><h2>Lo que va aprendiendo</h2>
 {% for r in rules %}<div class="rule"><div>{{ r.text }}</div><span class="pill {{ r.confidence }}">{{ r.confidence }}</span></div>{% endfor %}

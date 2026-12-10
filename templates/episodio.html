@@ -74,11 +74,12 @@
 
 <div class="card"><h2>Guion</h2>{% if f.script_source %}<p class="sub">Origen: {{ f.script_source }}{% if 'media' in f.script_source %} · ⚠ emparejado por duración y tema: revísalo{% endif %}</p>{% endif %}<pre>{{ ep.script or '(sin guion)' }}</pre></div>
 <details class="card" id="editar"><summary>Editar o borrar</summary>
-<form method="post" action="{{ url_for('editar', eid=ep.id) }}" data-busy="Guardando…">
+<form method="post" action="{{ url_for('editar', eid=ep.id) }}" enctype="multipart/form-data" data-busy="Guardando…">
 <label>Serie</label><input name="series" list="sl" value="{{ ep.series }}"><datalist id="sl">{% for s in series %}<option value="{{ s }}">{% endfor %}</datalist>
 <label>Título</label><input name="title" value="{{ ep.title }}">
 <label>Duración real (s)</label><input name="duration_s" inputmode="decimal" value="{{ ep.ep_duration or '' }}">
 <label>Publicado</label><input type="datetime-local" name="published_at" value="{{ ep.published_at.astimezone().strftime('%Y-%m-%dT%H:%M') if ep.published_at else '' }}">
+<label>Portada — {{ 'cambiar' if ep.has_cover else 'añadir' }} (imagen del vídeo)</label><input type="file" name="portada" accept="image/*">
 <label>Guion</label><textarea name="script" style="min-height:220px">{{ ep.script }}</textarea>
 <p><button class="btn">Guardar cambios</button></p></form>
 <form method="post" action="{{ url_for('borrar', eid=ep.id) }}" onsubmit="return confirm('¿Borrar este episodio y sus datos?')"><button class="btn red">Borrar episodio</button></form></details>

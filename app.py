@@ -1,4 +1,5 @@
 import hmac
+import io
 import json
 import os
 import re
@@ -83,6 +84,23 @@ def fail(exc):
         return exc
     app.logger.exception("Error interno")
     return Response(f"Error interno: {type(exc).__name__}: {exc}", 500, mimetype="text/plain; charset=utf-8")
+
+
+def _save_cover(eid, file):
+    """Guarda la portada subida a mano (reducida a JPEG). Devuelve True si había imagen válida."""
+    if not file or not file.filename:
+        return False
+    try:
+        from PIL import Image, ImageOps
+        img = ImageOps.exif_transpose(Image.open(file.stream)).convert("RGB")
+        img.thumbnail((720, 1280))
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=86)
+    except Exception:
+        flash("No pude leer la imagen de la portada.")
+        return False
+    db.query("UPDATE episodes SET cover = %s, cover_type = 'image/jpeg' WHERE id = %s", (buf.getvalue(), eid))
+    return True
 
 
 @app.get("/cover/<int:eid>")
@@ -239,6 +257,7 @@ def nuevo():
         """INSERT INTO episodes(series_id, title, script, duration_s, published_at, features)
            VALUES (%s, %s, %s, %s, (%s)::timestamp AT TIME ZONE 'Europe/Andorra', %s) RETURNING id""",
         (_series_id(series), title, script, duration, f.get("published_at") or None, db.json_(features)), one=True)
+    _save_cover(row["id"], request.files.get("portada"))
     return redirect(url_for("episodio", eid=row["id"]))
 
 
@@ -301,6 +320,7 @@ def editar(eid):
                 published_at = (%s)::timestamp AT TIME ZONE 'Europe/Andorra' WHERE id = %s""",
              (_series_id(f["series"].strip()), f["title"].strip(), script, _float(f.get("duration_s")),
               f.get("published_at") or None, eid))
+    _save_cover(eid, request.files.get("portada"))
     _rebuild(eid, reclassify=script != ep["script"])
     _refresh_rules()
     return redirect(url_for("episodio", eid=eid))

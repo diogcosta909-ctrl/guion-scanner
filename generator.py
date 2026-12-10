@@ -2,6 +2,7 @@ import json
 import os
 import re
 import time
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
 import analyzer
@@ -59,6 +60,7 @@ def build_prompt(series_id, idea, n, st, dia=None):
         pool = [r for r in insights.rows() if (r.get("script") or "").strip()]
         if len(pool) > len(ranked):
             ranked, scope = insights.best_worst(pool), "de la cuenta"
+    guide_mode = False
     lo, hi = st["duration_min"], st["duration_max"]
     gtxt = (serie_g := db.query("SELECT guide FROM series WHERE id = %s", (series_id,), one=True)["guide"]).strip()
     grules = guia.split_days(gtxt)[0] if gtxt else ""
@@ -93,8 +95,11 @@ def build_prompt(series_id, idea, n, st, dia=None):
     if dia and gtxt:
         ctxg = guia.day_context(gtxt, dia)
         if ctxg:
-            parts.append(f"GUÍA DE LA SERIE (ya corregida; el día {dia} sale de aquí: respeta su historia, sus personajes y su dilema; "
-                         f"solo adáptalo si hace falta para cumplir duración, giro y checklist):\n{ctxg}")
+            guide_mode = True
+            parts.append(f"GUÍA DE LA SERIE (ya corregida). El día {dia} está YA DECIDIDO y es LEY: misma historia, mismo lugar, mismo truco, mismas palabras escritas, "
+                         "mismos personajes y exactamente el mismo dilema (las dos opciones del cierre = las de la guía). Solo eliges CÓMO se cuenta: gancho, orden, gags y frases. "
+                         "PROHIBIDO: inventar hechos importantes que no estén en la guía (secretos, motivos, promesas, emociones nuevas), revelar o adelantar lo de los días siguientes "
+                         f"(el destinatario o el contenido de la carta, si papá vendrá…) y contradecir lo ya publicado:\n{ctxg}")
     if dia:
         recent = sorted((r for r in data if r["script"].strip() and r.get("published_at")), key=lambda r: r["published_at"])[-2:]
         parts.append(f"ESTE ES EL EPISODIO Nº {dia} de la serie (Día/Parte {dia}): continúa la historia desde donde acabó el anterior, con los mismos personajes y tono, "
@@ -103,8 +108,13 @@ def build_prompt(series_id, idea, n, st, dia=None):
             parts.append("ÚLTIMOS EPISODIOS PUBLICADOS (para dar continuidad; el final del último es tu punto de partida):\n" +
                          "\n\n".join(f"{r['title']}\n{r['script']}" for r in recent))
     parts.append(f"IDEA PARA ESTE EPISODIO: {idea.strip() or 'propón tú una idea nueva y original'}")
-    parts.append(f"Escribe {n} variantes con un CONFLICTO CENTRAL DISTINTO cada una: otra situación, otro giro y otro dilema, no la misma historia contada de otra manera. "
-                 "Rellena el campo «conflicto» de cada variante y comprueba que no haya dos iguales.")
+    if guide_mode:
+        parts.append(f"Escribe {n} variantes del MISMO día de la guía: misma historia y mismo dilema; solo cambia la ejecución (primera línea, orden, gags, frases). "
+                     "En «conflicto» escribe el ángulo de ejecución de cada una. Antes de responder comprueba: ¿la palabra para compartir suena en los primeros 5 s?, "
+                     "¿el fotograma 0 enseña lo que dice la guía?, ¿el problema se dice antes del segundo 2?, ¿no he revelado nada de días siguientes?, ¿el cierre son las dos opciones de la guía?")
+    else:
+        parts.append(f"Escribe {n} variantes con un CONFLICTO CENTRAL DISTINTO cada una: otra situación, otro giro y otro dilema, no la misma historia contada de otra manera. "
+                     "Rellena el campo «conflicto» de cada variante y comprueba que no haya dos iguales.")
     return "\n\n".join(parts)
 
 
@@ -146,6 +156,91 @@ Reglas de edición: 0) la duración es OBLIGATORIA: mínimo y máximo exactos in
 Responde SOLO con un JSON: {"title":"...","script":"L01 ...","closing":["etiqueta 1","etiqueta 2"],"cambios":["qué cambiaste y por qué, breve"],"problemas_restantes":["lo que aún no puedes resolver sin cambiar la historia, o []"]}"""
 
 
+GUIDE_REVIEW = """
+MODO GUÍA (manda sobre la regla 6): el día está decidido por la guía que recibes en «guia». NO cambies la historia ni el dilema ni inventes hechos nuevos: arregla solo las violaciones y el checklist, con los mismos personajes. Las etiquetas de cierre deben ser exactamente las opciones del dilema de la guía. No reveles nada de los días siguientes."""
+
+AUDIT_SYSTEM = """Eres el auditor de continuidad de una serie cerrada de vídeos. Recibes el guion de UN día, la guía de ese día, las reglas fijas, los días anteriores y los siguientes.
+Devuelve SOLO un JSON {"violaciones":["..."]} con lo que está MAL (lista vacía si todo está bien). Busca únicamente:
+1) contradice la historia, el lugar, el truco, lo que se escribe o los personajes de ese día en la guía;
+2) incumple una regla fija (edad de Mateo, quién narra y quién habla, fotograma 0, problema dicho antes del segundo 2, grito de revelación entre el 55 y el 62 % del vídeo);
+3) REVELA o adelanta algo de los días siguientes (contenido o destinatario de la carta, si papá vendrá, quién pone la estrella…);
+4) INVENTA hechos importantes que no están en la guía o contradice los días anteriores (motivos, secretos, promesas, emociones nuevas grandes);
+5) resuelve lo que la guía deja abierto.
+No juzgues estilo ni duración. Cada violación, una frase concreta con la línea (L..). No inventes violaciones: si dudas, no la pongas."""
+
+
+def _norm(s):
+    return "".join(c for c in unicodedata.normalize("NFD", str(s).lower()) if unicodedata.category(c) != "Mn")
+
+
+def _guide_ctx(series_id, dia):
+    """Día de la guía que se está escribiendo (campos, reglas, días vecinos) o None si no hay guía/día."""
+    if not dia:
+        return None
+    g = (db.query("SELECT guide FROM series WHERE id = %s", (series_id,), one=True) or {}).get("guide", "").strip()
+    if not g:
+        return None
+    pre, days = guia.split_days(g)
+    cur = next((d for d in days if d["dia"] == dia), None)
+    if not cur:
+        return None
+    parsed = next((p for p in guia.parse(g)[1] if p["dia"] == dia), {"campos": []})
+    return {"dia": dia, "texto": cur["texto"], "campos": {k.strip().lower(): v for k, v in parsed["campos"]}, "reglas": pre,
+            "previos": [d["texto"][:1200] for d in days if dia - 2 <= d["dia"] < dia],
+            "siguientes": [d["texto"][:700] for d in days if dia < d["dia"] <= dia + 3]}
+
+
+def _code_issues(v, gc):
+    camp, issues = gc["campos"], []
+    closing = [str(c).strip() for c in (v.get("closing") or []) if str(c).strip()]
+    dil = camp.get("dilema", "")
+    if _norm(dil).startswith("sin votacion"):
+        if closing:
+            issues.append("Este día es sin votación: el cierre no lleva dilema")
+    else:
+        opts = [o.strip() for o in re.split(r"\s*/\s*", re.sub(r"\s*\((?:[^()]*)\)\s*$", "", dil)) if o.strip()]
+        if len(opts) == 2 and [_norm(c) for c in closing] != [_norm(o) for o in opts]:
+            issues.append(f"El cierre debe ser exactamente las dos opciones de la guía: «{opts[0]}» / «{opts[1]}»")
+    for c in closing:
+        if len(c) > 25:
+            issues.append(f"La opción «{c}» pasa de 25 caracteres")
+    body = " ".join(re.sub(r"^L\d+\s+[^:]{1,40}:\s*", "", l.strip()) for l in v["script"].splitlines() if l.strip())
+    m = re.search(r"«([^»]+)»", camp.get("palabra para compartir", ""))
+    if m:
+        head = " ".join(body.split()[: int(5 * analyzer.WPS_DEFAULT) + 3])
+        if _norm(m.group(1)) not in _norm(head):
+            issues.append(f"La palabra para compartir «{m.group(1)}» debe sonar en los primeros 5 s")
+    esc = re.sub(r"\(.*?\)", "", camp.get("escribe", "")).strip(" .…")
+    if len(esc) >= 3 and _norm(esc) not in _norm(body):
+        issues.append(f"Tiene que aparecer lo que escribe Mateo: «{esc}»")
+    for w in ("mañana", "repetir", "sígueme", "sigueme"):
+        if re.search(rf"\b{w}\b", _norm(body)) or re.search(rf"\b{w}\b", body.lower()):
+            issues.append(f"Palabra prohibida: «{w}»")
+            break
+    return issues
+
+
+def _audit(v, gc):
+    payload = {"guion": v["script"], "cierre": v.get("closing"), "guia_del_dia": gc["texto"], "reglas_fijas": gc["reglas"][:6000],
+               "dias_anteriores": gc["previos"], "dias_siguientes": gc["siguientes"]}
+    res = analyzer._ask(AUDIT_SYSTEM, json.dumps(payload, ensure_ascii=False), max_tokens=1500, model=GEN_MODEL, extra=guia.NO_THINK)
+    return [str(x)[:220] for x in (res.get("violaciones") or []) if str(x).strip()][:6]
+
+
+def _score(v, st, gc):
+    """Nota del checklist general + comprobaciones contra la guía del día (por código y por un auditor aparte)."""
+    sc = score_variant(v["script"], st)
+    if gc:
+        issues = _code_issues(v, gc)
+        try:
+            issues += _audit(v, gc)
+        except Exception as exc:
+            sc["note"] = f"No se pudo auditar contra la guía: {str(exc)[:80]}"
+        sc["checks"] += [{"label": "🗺 " + i, "ok": False, "value": "incumple"} for i in issues] or [{"label": "🗺 Cumple la guía del día", "ok": True, "value": ""}]
+        sc["score"] = round(100 * sum(c["ok"] for c in sc["checks"]) / len(sc["checks"]))
+    return sc
+
+
 def _words(script):
     return {w for w in re.findall(r"\w+", script.lower()) if len(w) > 3}
 
@@ -159,7 +254,7 @@ def _failing(sc):
     return [f"{c['label']} (ahora: {c['value'] or 'no cumple'})" for c in sc["checks"] if not c["ok"]]
 
 
-def _review(v, sc, others, st, repeated):
+def _review(v, sc, others, st, repeated, gc=None):
     f, ai = sc["features"], (sc["features"].get("ai") or {})
     t = f.get("timing") or {}
     payload = {"titulo": v["title"], "guion": v["script"], "cierre": v.get("closing"),
@@ -170,12 +265,14 @@ def _review(v, sc, others, st, repeated):
                                     "leccion_s": t.get("lesson_s"), "lineas_leccion": ai.get("lesson_lines"), "linea_dilema": ai.get("dilema_line")},
                "conflictos_de_otras_variantes": others,
                "OBLIGATORIO": "esta variante repite la historia de otra: cambia su conflicto central" if repeated else None}
-    return analyzer._ask(REVIEW_SYSTEM, json.dumps(payload, ensure_ascii=False, default=str), max_tokens=4000, model=GEN_MODEL, extra=guia.NO_THINK)
+    if gc:
+        payload["guia"] = {"dia": gc["texto"], "reglas_fijas": gc["reglas"][:6000], "dias_siguientes_NO_adelantar": gc["siguientes"]}
+    return analyzer._ask(REVIEW_SYSTEM + (GUIDE_REVIEW if gc else ""), json.dumps(payload, ensure_ascii=False, default=str), max_tokens=4000, model=GEN_MODEL, extra=guia.NO_THINK)
 
 
-def _refine(v, others, st, deadline, repeated=False):
+def _refine(v, others, st, deadline, repeated=False, gc=None):
     """Pasada de editor + reescrituras hasta cumplir el checklist (o agotar rondas/tiempo). Nunca empeora la nota."""
-    cur = {**v, **score_variant(v["script"], st)}
+    cur = {**v, **_score(v, st, gc)}
     notes, rounds, open_issues = [], 0, []
     for rnd in range(max(1, REPAIR_ROUNDS)):
         if rnd > 0 and not _failing(cur):
@@ -184,7 +281,7 @@ def _refine(v, others, st, deadline, repeated=False):
             open_issues.append("se acabó el tiempo antes de terminar de revisar")
             break
         try:
-            res = _review(cur, cur, others, st, repeated and rnd == 0)
+            res = _review(cur, cur, others, st, repeated and rnd == 0, gc)
         except Exception as exc:
             open_issues.append(f"no se pudo revisar: {str(exc)[:80]}")
             break
@@ -193,7 +290,8 @@ def _refine(v, others, st, deadline, repeated=False):
         if not analyzer.parse_script(script):
             continue
         cand = {**cur, "script": script, "title": str(res.get("title") or cur["title"]),
-                "closing": [str(c) for c in (res.get("closing") or cur.get("closing") or [])][:2], **score_variant(script, st)}
+                "closing": [str(c) for c in (res.get("closing") or cur.get("closing") or [])][:2]}
+        cand.update(_score(cand, st, gc))
         notes += [str(x) for x in res.get("cambios") or []][:4]
         open_issues = [str(x) for x in res.get("problemas_restantes") or [] if str(x).strip()]
         if cand["score"] >= cur["score"]:
@@ -207,6 +305,9 @@ def _refine(v, others, st, deadline, repeated=False):
 
 def generate(series_id, idea, n, st, dia=None):
     started = time.time()
+    gc = _guide_ctx(series_id, dia)
+    if gc:
+        n = min(n, 2)
     raw = analyzer._ask(GEN_SYSTEM, build_prompt(series_id, idea, n, st, dia), max_tokens=7000, model=GEN_MODEL, extra=guia.NO_THINK)
     variants = [v for v in raw.get("variants") or [] if isinstance(v, dict) and str(v.get("script", "")).strip()]
     if not variants:
@@ -214,11 +315,11 @@ def generate(series_id, idea, n, st, dia=None):
     for v in variants:
         v["script"] = str(v["script"]).strip()
         v["closing"] = [str(c) for c in (v.get("closing") or [])][:2]
-    repeated = [any(_similar(v["script"], variants[j]["script"]) > 0.5 for j in range(i)) for i, v in enumerate(variants)]
-    conflicts = [str(v.get("conflicto") or v.get("why") or "")[:160] for v in variants]
+    repeated = [False] * len(variants) if gc else [any(_similar(v["script"], variants[j]["script"]) > 0.5 for j in range(i)) for i, v in enumerate(variants)]
+    conflicts = [] if gc else [str(v.get("conflicto") or v.get("why") or "")[:160] for v in variants]
     deadline = started + BUDGET_S
     with ThreadPoolExecutor(max_workers=max(1, len(variants))) as pool:
-        refined = list(pool.map(lambda a: _refine(a[1], [c for k, c in enumerate(conflicts) if k != a[0]], st, deadline, repeated[a[0]]), enumerate(variants)))
+        refined = list(pool.map(lambda a: _refine(a[1], [c for k, c in enumerate(conflicts) if k != a[0]], st, deadline, repeated[a[0]], gc), enumerate(variants)))
     models = {t: predictor.train(t) for t in predictor.TARGETS}
     out = []
     for v in refined:

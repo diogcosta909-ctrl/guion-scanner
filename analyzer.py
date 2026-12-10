@@ -21,6 +21,58 @@ def client():
     return _client
 
 
+def to_num(v):
+    """Convierte lo que devuelva Claude (2756, "2,756", "2.8K", "21.12%") en número, o None."""
+    if v is None or isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    m = re.search(r"-?\d+(?:[.,]\d+)?", str(v).replace(" ", ""))
+    if not m:
+        return None
+    txt, rest = m.group(0), str(v).replace(" ", "")[m.end():m.end() + 1].upper()
+    if "," in txt and "." not in txt and len(txt.split(",")[1]) == 3 and rest not in ("K", "M"):
+        txt = txt.replace(",", "")
+    num = float(txt.replace(",", "."))
+    return num * {"K": 1_000, "M": 1_000_000}.get(rest, 1)
+
+
+def to_int(v):
+    if isinstance(v, str) and re.fullmatch(r"\s*\d{1,3}(\.\d{3})+\s*", v):
+        v = v.replace(".", "")
+    n = to_num(v)
+    return None if n is None else int(round(n))
+
+
+def to_seconds(v):
+    """Acepta 14, "14", "0:14", "1:02" o "00:01:02" y devuelve segundos."""
+    if isinstance(v, str) and ":" in v:
+        try:
+            parts = [float(x) for x in v.strip().split(":")]
+        except ValueError:
+            return None
+        total = 0.0
+        for p in parts:
+            total = total * 60 + p
+        return total
+    return to_num(v)
+
+
+def clean_ai(ai):
+    """Normaliza la clasificación de Claude para que los números de línea sean enteros."""
+    ai = ai if isinstance(ai, dict) else {}
+    out = {k: ai.get(k) for k in ("hook_type", "dilema_type", "notes") if isinstance(ai.get(k), str)}
+    for k in ("hook_line", "reveal_line", "dilema_line"):
+        out[k] = to_int(ai.get(k))
+    ll = ai.get("lesson_lines")
+    ll = [to_int(x) for x in ll] if isinstance(ll, list) and len(ll) == 2 else None
+    out["lesson_lines"] = ll if ll and None not in ll else None
+    gl = ai.get("gag_lines")
+    out["gag_lines"] = [g for g in (to_int(x) for x in gl) if g is not None] if isinstance(gl, list) else []
+    out["open_loop"] = bool(ai.get("open_loop"))
+    return out
+
+
 def parse_script(text):
     return [
         {"n": int(m.group(1)), "speaker": m.group(2).strip(), "text": m.group(3)}
@@ -61,7 +113,7 @@ Usa solo números de línea que existan. No inventes."""
 
 def classify_script(lines):
     body = "\n".join(f"L{l['n']:02d} {l['speaker']}: {l['text']}" for l in lines)
-    return _ask(CLASSIFY_SYSTEM, body)
+    return clean_ai(_ask(CLASSIFY_SYSTEM, body))
 
 
 def build_features(lines, duration_s=None, ai=None):
@@ -75,7 +127,7 @@ def build_features(lines, duration_s=None, ai=None):
         "n_words": n_words,
         "duration_s": round(dur, 1),
         "duration_source": source,
-        "ai": ai or {},
+        "ai": clean_ai(ai) if ai else {},
     }
     if not n_words:
         return feats
@@ -91,7 +143,7 @@ def build_features(lines, duration_s=None, ai=None):
     def words_in(a, b):
         return sum(len(l["text"].split()) for l in lines if a <= l["n"] <= b)
 
-    ai = ai or {}
+    ai = clean_ai(ai)
     timing = {}
     if ai.get("hook_line") is not None:
         timing["hook_t"] = t_of(ai["hook_line"])
@@ -135,12 +187,15 @@ def extract_analytics(images):
         for d in images
     ]
     content.append({"type": "text", "text": "Extrae los datos de estas capturas."})
-    data = _ask(ANALYTICS_SYSTEM, content)
+    raw = _ask(ANALYTICS_SYSTEM, content)
+    data = {k: to_int(raw.get(k)) for k in ("views", "likes", "comments", "shares", "saves", "new_followers")}
+    data.update({k: to_num(raw.get(k)) for k in ("full_watch_pct", "fyp_pct")})
+    data.update({k: to_seconds(raw.get(k)) for k in ("avg_watch_s", "duration_s")})
     ret = []
-    for p in data.get("retention") or []:
-        try:
-            ret.append({"t": int(p["t"]), "pct": float(p["pct"])})
-        except (KeyError, TypeError, ValueError):
-            continue
+    for p in raw.get("retention") or []:
+        t, pct = (to_seconds(p.get("t")), to_num(p.get("pct"))) if isinstance(p, dict) else (None, None)
+        t = None if t is None else int(round(t))
+        if t is not None and pct is not None:
+            ret.append({"t": t, "pct": pct})
     data["retention"] = sorted({p["t"]: p for p in ret}.values(), key=lambda p: p["t"])
     return data

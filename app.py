@@ -3,6 +3,7 @@ import os
 from zoneinfo import ZoneInfo
 
 from flask import Flask, Response, flash, redirect, render_template, request, url_for
+from werkzeug.exceptions import HTTPException
 
 import analyzer
 import db
@@ -39,6 +40,20 @@ def auth():
     a = request.authorization
     if not a or not hmac.compare_digest((a.password or "").encode(), pw.encode()):
         return Response("Acceso", 401, {"WWW-Authenticate": 'Basic realm="guion-scanner"'})
+
+
+@app.errorhandler(413)
+def too_big(_):
+    return Response("Archivo demasiado grande (máximo 25 MB). Sube capturas, no el vídeo.", 413,
+                    mimetype="text/plain; charset=utf-8")
+
+
+@app.errorhandler(Exception)
+def fail(exc):
+    if isinstance(exc, HTTPException):
+        return exc
+    app.logger.exception("Error interno")
+    return Response(f"Error interno: {type(exc).__name__}: {exc}", 500, mimetype="text/plain; charset=utf-8")
 
 
 @app.get("/health")

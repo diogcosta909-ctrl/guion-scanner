@@ -177,6 +177,7 @@ def _norm_comp(raw):
             "curva": _txt(raw.get("curva")), "publico": _txt(raw.get("publico")), "contexto": _txt(raw.get("contexto"))}
 
 
+FASES_2_3 = os.environ.get("STUDY_FASES_2_3", "") == "1"   # ②, ③ y SCAN desactivados hasta que se pongan STUDY_FASES_2_3="1"
 MIN_COMPARE = 8   # vídeos completos necesarios para comparar (②), cerrar cada vídeo (③) y hacer el scan
 STAGES = ("solo", "comparacion", "final")
 
@@ -213,6 +214,8 @@ def study_episode(eid, stage="solo", ctx=None):
         solo = _norm_solo(analyzer._ask(SOLO_SYSTEM, dumps(payload(r)), max_tokens=3500, model=MODEL))
         db.query("UPDATE episodes SET study = %s, study_sig = %s, study_at = now() WHERE id = %s", (db.json_({"solo": solo}), signature(r), eid))
         return {"solo": solo}
+    if not FASES_2_3:
+        raise ValueError("las fases ②, ③ y el SCAN están desactivadas por ahora")
     if n_complete(data) < MIN_COMPARE:
         raise ValueError(f"el estudio ② y ③ se activan con {MIN_COMPARE} vídeos completos (hay {n_complete(data)})")
     if not _has(r, "solo"):
@@ -254,7 +257,7 @@ def pending(stage="solo", data=None):
     fresh = lambda r: r.get("study_sig") == signature(r)
     if stage == "solo":
         return [r for r in ok if not _has(r, "solo") or not fresh(r)]
-    if len(ok) < MIN_COMPARE:
+    if not FASES_2_3 or len(ok) < MIN_COMPARE:
         return []
     if stage == "comparacion":
         return [r for r in ok if _has(r, "solo") and fresh(r) and not _has(r, "comparacion")]
@@ -266,7 +269,7 @@ def pending(stage="solo", data=None):
 def counts(data=None):
     data = data if data is not None else insights.rows()
     ok = [r for r in data if not insights.missing(r)]
-    return {"complete": len(ok), "incomplete": len(data) - len(ok), "min": MIN_COMPARE, "unlocked": len(ok) >= MIN_COMPARE,
+    return {"complete": len(ok), "incomplete": len(data) - len(ok), "min": MIN_COMPARE, "enabled": FASES_2_3, "unlocked": FASES_2_3 and len(ok) >= MIN_COMPARE,
             "solo": sum(1 for r in ok if _has(r, "solo")), "comparacion": sum(1 for r in ok if _has(r, "comparacion")),
             "final": sum(1 for r in ok if (r.get("study") or {}).get("veredicto")),
             "pend": {st: len(pending(st, data)) for st in STAGES}}

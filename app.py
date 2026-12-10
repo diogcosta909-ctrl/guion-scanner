@@ -618,7 +618,9 @@ def estudio_lanzar():
     if etapa not in ETAPAS:
         return redirect(back)
     sc = study.counts()
-    if etapa != "solo" and not sc["unlocked"]:
+    if etapa != "solo" and not sc["enabled"]:
+        flash("Las fases ②, ③ y el SCAN están desactivadas por ahora. Solo funciona la ①.")
+    elif etapa != "solo" and not sc["unlocked"]:
         flash(f"Esta etapa se activa con {sc['min']} vídeos completos (hay {sc['complete']}).")
     elif etapa == "scan" and sc["final"] < 3:
         flash("El scan necesita al menos 3 vídeos con los 3 estudios hechos.")

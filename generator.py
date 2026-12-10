@@ -30,6 +30,39 @@ def _fmt_metrics(m):
     return ", ".join(parts) or "sin analíticas"
 
 
+HOOK_RULE = ("GANCHO (lo más importante del vídeo; manda sobre cualquier lección de estilo y sobre el orden de la guía): "
+             "L01 la dice la narradora y es EL GOLPE: el problema que duele, dicho de forma que lo entienda alguien que no conoce la serie, en 14 palabras como máximo (unos 2-3 s). "
+             "Nunca abras con un grito o un diálogo sin contexto, ni describiendo el lugar. Si hay «palabra para compartir», va justo después (L02) o dentro de L01. "
+             "Copia la estructura de los ganchos reales que mejor retuvieron (abajo), no su contenido.")
+
+
+def hook_bank():
+    """Primeras líneas de los vídeos publicados, ordenadas por la retención real a los 5 s (o por vistas si no hay curva)."""
+    items = []
+    for r_ in insights.rows():
+        lines = [l.strip() for l in (r_.get("script") or "").splitlines() if l.strip()][:2]
+        if not lines:
+            continue
+        r3, r5 = insights.ret_at(r_.get("retention"), 3), insights.ret_at(r_.get("retention"), 5)
+        items.append({"hook": " / ".join(lines), "r3": r3, "r5": r5, "views": r_["m"].get("views"), "title": r_["title"]})
+    with_ret = [i for i in items if i["r5"] is not None]
+    if len(with_ret) >= 3:
+        ranked, by = sorted(with_ret, key=lambda i: -i["r5"]), "retención a los 5 s"
+    else:
+        ranked, by = sorted([i for i in items if i["views"]], key=lambda i: -i["views"]), "vistas"
+    if len(ranked) < 2:
+        return []
+    def fmt(i):
+        m = ", ".join(x for x in (f"3 s {i['r3']:.0f} %" if i["r3"] is not None else "", f"5 s {i['r5']:.0f} %" if i["r5"] is not None else "",
+                                  f"{i['views']:.0f} vistas" if i["views"] else "") if x)
+        return f"- [{m}] {i['hook']}"
+    top, low = ranked[:5], ranked[-3:] if len(ranked) >= 6 else []
+    out = f"GANCHOS REALES DE TUS VÍDEOS, ordenados por {by}.\nLOS MEJORES (imita su estructura: quién habla primero, tipo de frase, longitud):\n" + "\n".join(fmt(i) for i in top)
+    if low:
+        out += "\nLOS PEORES (no abras así):\n" + "\n".join(fmt(i) for i in low)
+    return [out]
+
+
 def knowledge_parts():
     """Lo que el scanner ha aprendido (reglas, estudio de los vídeos y de la cuenta), como bloques de texto."""
     parts = []
@@ -86,6 +119,8 @@ def build_prompt(series_id, idea, n, st, dia=None):
     ]
     parts.extend(knowledge_parts())
     parts.extend(edit_parts(series_id))
+    parts.append(HOOK_RULE)
+    parts.extend(hook_bank())
     wps = analyzer.WPS_DEFAULT
     parts.append(f"OBJETIVO: el vídeo debe durar MÍNIMO {lo} s y MÁXIMO {hi} s, sin excepciones (se calcula a {wps} palabras por segundo: "
                  f"suma de TODAS las líneas L entre {int(lo * wps + .999)} y {int(hi * wps)} palabras; cuéntalas antes de responder), giro emocional antes del segundo {st['reveal_max_s']}, lección de {st['lesson_max_s']} s como máximo, "
@@ -162,6 +197,15 @@ def score_variant(script, st):
              "ok": t.get("lesson_s") is None or t["lesson_s"] <= st["lesson_max_s"],
              "value": "—" if t.get("lesson_s") is None else f"{t['lesson_s']:.0f} s"},
         ]
+    if lines:
+        raw = [l.strip() for l in str(script).splitlines() if l.strip()]
+        m1 = re.match(r"^L\d+\s+([^:]{1,40}):\s*(.*)$", raw[0]) if raw else None
+        has_narr = any(re.match(r"^L\d+\s+Narrador", l) for l in raw)
+        if m1:
+            nw = len(m1.group(2).split())
+            ok = nw <= 16 and (not has_narr or m1.group(1).strip().lower().startswith("narrador"))
+            checks.insert(1, {"label": "Gancho en L01: el golpe en voz de la narradora, 16 palabras máx.", "ok": ok,
+                              "value": f"{m1.group(1).strip()}, {nw} palabras"})
     cierre = st.get("cierre") or "dilema"
     if cierre != "dilema":
         checks = [c for c in checks if c["label"] != "Cierra con dilema"]
@@ -176,7 +220,7 @@ REPAIR_ROUNDS = int(os.environ.get("GEN_REPAIR_ROUNDS", "3"))
 BUDGET_S = int(os.environ.get("GEN_BUDGET_S", "300"))
 
 REVIEW_SYSTEM = """Eres el editor de guiones de una serie de vídeos cortos virales de TikTok. Recibes un guion, los puntos del checklist que NO cumple (con su valor actual y el objetivo) y los conflictos de las otras variantes. Reescribe el guion para que cumpla TODO el checklist y quede sólido, cambiando lo mínimo: mismos personajes, voz y conflicto central.
-Reglas de edición: 0) la duración es OBLIGATORIA: mínimo y máximo exactos indicados en «objetivo»; cuenta las palabras de todas las líneas y ajusta hasta quedar dentro (si falta, añade tensión útil, no relleno; si sobra, recorta); 1) giro emocional antes del segundo indicado: quita o junta las líneas previas, nada de preámbulo; 2) lección corta, sin repetir la misma idea en varias líneas; 3) cero relleno: cada línea avanza la lección o la tensión; 4) el dilema final no debe estar resuelto por la lección: las dos etiquetas son opciones defendibles, sin respuesta correcta; 5) gancho en la primera línea que duela o abra un misterio que el final resuelve; 6) el conflicto central debe ser distinto al de las otras variantes. Mantén el formato «L01 Personaje: texto» con numeración continua.
+Reglas de edición: 0) la duración es OBLIGATORIA: mínimo y máximo exactos indicados en «objetivo»; cuenta las palabras de todas las líneas y ajusta hasta quedar dentro (si falta, añade tensión útil, no relleno; si sobra, recorta); 1) giro emocional antes del segundo indicado: quita o junta las líneas previas, nada de preámbulo; 2) lección corta, sin repetir la misma idea en varias líneas; 3) cero relleno: cada línea avanza la lección o la tensión; 4) el dilema final no debe estar resuelto por la lección: las dos etiquetas son opciones defendibles, sin respuesta correcta; 5) GANCHO: L01 la dice la narradora y es el golpe (el problema que duele, entendible sin conocer la serie, máximo 14 palabras); nunca abras con un grito o diálogo sin contexto ni describiendo el lugar; la palabra para compartir va justo después; 6) el conflicto central debe ser distinto al de las otras variantes. Mantén el formato «L01 Personaje: texto» con numeración continua.
 Responde SOLO con un JSON: {"title":"...","script":"L01 ...","closing":["etiqueta 1","etiqueta 2"],"cambios":["qué cambiaste y por qué, breve"],"problemas_restantes":["lo que aún no puedes resolver sin cambiar la historia, o []"]}"""
 
 

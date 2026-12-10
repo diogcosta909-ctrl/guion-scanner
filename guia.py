@@ -1,0 +1,214 @@
+"""Guía de una serie: se pega entera, la IA corrige cada día con lo aprendido y se guarda por serie."""
+import re
+import threading
+import time
+
+import analyzer
+import db
+import generator
+
+STALE_S = 240
+BATCH_CHARS = 8500
+BATCH_DAYS = 6
+SINGLE_MAX = 22000
+HEAD_RE = re.compile(r"^[ \t>#*_\-–—•]*(?:d[ií]a|day|parte|episodio|cap[ií]tulo|cap|ep)\.?\s*(\d{1,3})\b", re.I | re.M)
+
+SYSTEM = """Eres el editor jefe de una serie de vídeos cortos verticales para TikTok que buscan ser virales. Te paso la GUÍA de la serie (un bloque por día, con su historia y su dilema final) y todo lo que el scanner ha aprendido de los vídeos reales de la cuenta (qué funciona y qué no).
+Tu trabajo: corregir cada día para que, al convertirlo en guion, salga SIEMPRE un vídeo bueno. Revisa cada día contra esto:
+1) Gancho en el segundo 0 que duela o abra un misterio que el final resuelve.
+2) Giro emocional antes del segundo 27: el día no puede necesitar preámbulo largo para llegar al giro.
+3) Cabe en 62-68 segundos (unas 150-163 palabras habladas): si el día mete demasiadas escenas, personajes o ideas, recórtalo a una sola situación clara.
+4) Una lección o truco concreto y corto, sin relleno.
+5) El dilema final es real: dos opciones defendibles, sin respuesta correcta, que dividan al público y pidan comentar; opciones de máximo 25 caracteres cada una; el dilema no puede quedar resuelto por la propia lección.
+6) Ningún dilema, escena, giro o frase repetido o muy parecido a otro día (compara con los demás días y con los episodios ya publicados).
+7) Continuidad: cada día arranca de donde acabó el anterior y deja el siguiente enganchado; respeta la biblia, los personajes y el arco de la guía.
+8) Aplica las reglas y estudios aprendidos: repite lo que funciona y elimina lo que falló en vídeos reales.
+Reglas de edición: cambia SOLO lo que falla; si un día ya está bien, devuélvelo igual (estado "bien"). No cambies el arco general ni los hechos que otros días necesitan. Mantén EXACTAMENTE el mismo formato, cabeceras, campos y orden del bloque original (si el original tiene «Día 6 — título», «Dilema: A / B», etc., el corregido también). No añadas comentarios dentro del texto del día: las notas van en su campo.
+Responde SOLO con un JSON válido:
+{"dias":[{"dia":6,"estado":"bien|mejorado|rehecho","nota":"una frase con el veredicto del día","cambios":["qué cambiaste y por qué, breve"],"texto":"el bloque completo del día ya corregido"}]}
+Un elemento por cada día recibido, en el mismo orden y con el mismo número."""
+
+SINGLE_SYSTEM = SYSTEM.split("Responde SOLO")[0] + """Aquí no pude separar los días: corrige la guía entera manteniendo su formato.
+Responde SOLO con un JSON válido:
+{"guia":"la guía entera ya corregida, mismo formato","cambios":[{"dia":6,"estado":"mejorado","nota":"veredicto del día","cambios":["qué cambiaste y por qué"]}]}"""
+
+SUMMARY_SYSTEM = """Eres el editor jefe de una serie de vídeos virales de TikTok. Te paso la guía ya corregida (el arranque de cada día) y la lista de lo que se cambió. Responde SOLO con un JSON válido:
+{"resumen":"2-3 frases con el estado de la guía y qué esperar de ella","flojos":[{"dia":6,"motivo":"por qué sigue siendo el día más arriesgado"}],"repetidos":[{"dias":[3,9],"motivo":"qué se parecen"}],"huecos":["lo que le falta al arco o al ritmo de la serie, si algo"]}
+Máximo 5 días flojos. Sé concreto, sin relleno. Si no hay repetidos o huecos, listas vacías."""
+
+
+# ---------- estado del trabajo ----------
+def status():
+    return db.get_settings().get("guia_job") or {}
+
+
+def _set(**kw):
+    cur = status()
+    cur.update(kw, updated=time.time())
+    db.save_settings({"guia_job": cur})
+    return cur
+
+
+def is_running():
+    st = status()
+    return bool(st.get("running")) and time.time() - st.get("updated", 0) < STALE_S
+
+
+# ---------- partir la guía por días ----------
+def split_days(text):
+    """(preámbulo, [{'dia': n, 'texto': bloque}]). Los días van en orden creciente."""
+    text = (text or "").replace("\r\n", "\n").strip()
+    marks, last = [], 0
+    for m in HEAD_RE.finditer(text):
+        n = int(m.group(1))
+        if n > last:
+            marks.append((n, m.start()))
+            last = n
+    if len(marks) < 2:
+        return text, []
+    pre = text[:marks[0][1]].strip()
+    days = []
+    for i, (n, at) in enumerate(marks):
+        end = marks[i + 1][1] if i + 1 < len(marks) else len(text)
+        days.append({"dia": n, "texto": text[at:end].strip()})
+    return pre, days
+
+
+def day_block(guide, dia):
+    _, days = split_days(guide)
+    return next((d["texto"] for d in days if d["dia"] == dia), None)
+
+
+def day_context(guide, dia):
+    """Texto de la guía para el generador: el día pedido, el anterior y el siguiente."""
+    _, days = split_days(guide)
+    if not days:
+        return guide[:9000] if guide.strip() else ""
+    cur = next((d for d in days if d["dia"] == dia), None)
+    if not cur:
+        return ""
+    prev = max((d for d in days if d["dia"] < dia), key=lambda d: d["dia"], default=None)
+    nxt = min((d for d in days if d["dia"] > dia), key=lambda d: d["dia"], default=None)
+    out = [f"DÍA A ESCRIBIR (síguelo: su historia y su dilema salen de aquí):\n{cur['texto']}"]
+    if prev:
+        out.append(f"DÍA ANTERIOR (de aquí arranca; no lo repitas):\n{prev['texto'][:1800]}")
+    if nxt:
+        out.append(f"DÍA SIGUIENTE (déjalo enganchado, sin adelantarlo):\n{nxt['texto'][:900]}")
+    return "\n\n".join(out)
+
+
+# ---------- contexto de aprendizaje ----------
+def _context(series_id):
+    serie = db.query("SELECT name, bible FROM series WHERE id = %s", (series_id,), one=True)
+    st = db.get_settings()
+    eps = db.query("SELECT title FROM episodes WHERE series_id = %s ORDER BY published_at NULLS LAST, id DESC LIMIT 30", (series_id,))
+    parts = [f"SERIE: {serie['name']}",
+             "BIBLIA:\n" + (serie["bible"].strip() or "(sin definir)"),
+             "CHECKLIST:\n" + "\n".join(f"- {l}" for l in str(st["checklist"]).splitlines() if l.strip())]
+    parts += generator.knowledge_parts()
+    if eps:
+        parts.append("EPISODIOS YA PUBLICADOS DE LA SERIE (no repitas):\n" + "\n".join(f"- {e['title']}" for e in eps))
+    return "\n\n".join(parts)
+
+
+def _batches(days):
+    out, cur, size = [], [], 0
+    for d in days:
+        if cur and (size + len(d["texto"]) > BATCH_CHARS or len(cur) >= BATCH_DAYS):
+            out.append(cur)
+            cur, size = [], 0
+        cur.append(d)
+        size += len(d["texto"])
+    if cur:
+        out.append(cur)
+    return out
+
+
+def _tokens(chars, ndays):
+    return min(10000, int(chars / 2.4) + 400 * ndays + 800)
+
+
+def _head(text, n=170):
+    return " ".join(text.split())[:n]
+
+
+def _norm_day(item, orig):
+    estado = str(item.get("estado") or "mejorado").lower()
+    if estado not in ("bien", "mejorado", "rehecho"):
+        estado = "mejorado"
+    texto = str(item.get("texto") or "").strip() or orig["texto"]
+    if len(texto) < 0.3 * len(orig["texto"]):
+        texto, estado = orig["texto"], "bien"
+        item = dict(item, nota=(item.get("nota") or "") + " (la corrección vino incompleta; se mantiene el original)")
+    cambios = [str(c)[:300] for c in (item.get("cambios") or []) if str(c).strip()][:6]
+    return {"dia": orig["dia"], "estado": estado, "nota": str(item.get("nota") or "")[:300], "cambios": cambios, "texto": texto}
+
+
+def review(series_id, text):
+    """Corrige la guía. Devuelve (guía corregida, revisión)."""
+    ctx = _context(series_id)
+    pre, days = split_days(text)
+    if not days:
+        if len(text) > SINGLE_MAX:
+            raise ValueError("No encuentro los días. Cada día debe empezar con «Día 1», «Día 2»… para poder corregirlos uno a uno.")
+        _set(total=1, done=0)
+        r = analyzer._ask(SINGLE_SYSTEM, f"{ctx}\n\nGUÍA A CORREGIR:\n{text}", _tokens(len(text), 3), generator.GEN_MODEL)
+        guide = str(r.get("guia") or "").strip()
+        if not guide:
+            raise ValueError("Claude no devolvió la guía corregida")
+        _set(done=1)
+        dias = [{"dia": c.get("dia"), "estado": c.get("estado") or "mejorado", "nota": str(c.get("nota") or "")[:300],
+                 "cambios": [str(x)[:300] for x in (c.get("cambios") or [])][:6]} for c in (r.get("cambios") or []) if isinstance(c, dict)]
+        return guide, {"dias": dias, "n": len(dias)}
+    batches = _batches(days)
+    _set(total=len(batches), done=0)
+    arc = "\n".join(f"- Día {d['dia']}: {_head(d['texto'])}" for d in days)
+    done_days, fixed_heads = [], []
+    for i, b in enumerate(batches):
+        body = "\n\n=====\n\n".join(d["texto"] for d in b)
+        content = (f"{ctx}\n\nPREÁMBULO DE LA GUÍA:\n{pre or '(ninguno)'}\n\n"
+                   f"ARCO COMPLETO (resumen original de todos los días):\n{arc}\n\n"
+                   + (f"DÍAS YA CORREGIDOS ANTES (no repitas sus dilemas ni escenas):\n" + "\n".join(fixed_heads) + "\n\n" if fixed_heads else "")
+                   + f"DÍAS A CORREGIR AHORA ({', '.join(str(d['dia']) for d in b)}), separados por =====:\n{body}")
+        r = analyzer._ask(SYSTEM, content, _tokens(len(body), len(b)), generator.GEN_MODEL)
+        got = {int(x.get("dia")): x for x in (r.get("dias") or []) if isinstance(x, dict) and str(x.get("dia", "")).isdigit()}
+        for d in b:
+            nd = _norm_day(got.get(d["dia"]) or {"estado": "bien", "nota": "Sin respuesta de la IA para este día; se mantiene el original."}, d)
+            done_days.append(nd)
+            fixed_heads.append(f"- Día {nd['dia']}: {_head(nd['texto'])}")
+        _set(done=i + 1)
+    guide = "\n\n".join(([pre] if pre else []) + [d["texto"] for d in done_days])
+    review_ = {"dias": [{k: v for k, v in d.items() if k != "texto"} for d in done_days], "n": len(done_days)}
+    try:
+        info = "\n".join(f"- Día {d['dia']} [{d['estado']}]: {_head(d['texto'], 260)} · {d['nota']}" for d in done_days)
+        s = analyzer._ask(SUMMARY_SYSTEM, f"{ctx}\n\nGUÍA CORREGIDA:\n{info}", 1800, generator.GEN_MODEL)
+        review_.update({k: s.get(k) for k in ("resumen", "flojos", "repetidos", "huecos") if s.get(k)})
+    except Exception as exc:
+        review_["resumen_error"] = str(exc)[:160]
+    return guide, review_
+
+
+def save(series_id, guide, orig, review_):
+    db.query("""UPDATE series SET guide = %s, guide_orig = %s, guide_review = %s, guide_at = now() WHERE id = %s""",
+             (guide, orig, db.json_(review_), series_id))
+
+
+def start(series_id, text):
+    if is_running():
+        return False
+    _set(running=True, series_id=series_id, total=0, done=0, error=None, ok=False, started=time.time())
+    threading.Thread(target=_run, args=(series_id, text), daemon=True).start()
+    return True
+
+
+def _run(series_id, text):
+    try:
+        guide, rev = review(series_id, text)
+        cur = db.query("SELECT guide, guide_orig FROM series WHERE id = %s", (series_id,), one=True)
+        orig = cur["guide_orig"] if cur["guide_orig"] and text.strip() == cur["guide"].strip() else text
+        save(series_id, guide, orig, rev)
+        _set(ok=True)
+    except Exception as exc:
+        _set(error=str(exc)[:300])
+    finally:
+        _set(running=False)

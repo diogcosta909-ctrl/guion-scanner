@@ -17,6 +17,7 @@ import analyzer
 import charts
 import db
 import generator
+import guia
 import insights
 import predictor
 import study
@@ -712,7 +713,7 @@ def playbook_borrar(rid):
 @app.route("/generar", methods=["GET", "POST"])
 def generar():
     st = db.get_settings()
-    series = db.query("SELECT id, name FROM series ORDER BY name")
+    series = db.query("SELECT id, name, (guide <> '') AS has_guide FROM series ORDER BY name")
     if request.method == "POST":
         sid = request.form.get("series_id", type=int)
         idea = request.form.get("idea", "")
@@ -780,6 +781,53 @@ def series_guardar(sid):
     db.query("UPDATE series SET bible = %s WHERE id = %s", (request.form.get("bible", ""), sid))
     flash("Biblia guardada.")
     return redirect(url_for("series_page"))
+
+
+# ---------- guía de la serie ----------
+@app.route("/guia", methods=["GET", "POST"])
+def guia_page():
+    if request.method == "POST":
+        name = request.form.get("series", "").strip()
+        text = request.form.get("guia", "").strip()
+        if not name or not text:
+            flash("Pon la serie y pega la guía.")
+            return redirect(url_for("guia_page"))
+        sid = _series_id(name)
+        if not guia.start(sid, text):
+            flash("Ya hay una guía corrigiéndose; espera a que termine.")
+        return redirect(url_for("guia_page", serie=sid))
+    sid = request.args.get("serie", type=int)
+    names = db.query("SELECT id, name, (guide <> '') AS has FROM series ORDER BY name")
+    cur = next((r for r in names if r["id"] == sid), None)
+    serie = db.query("SELECT id, name, guide, guide_orig, guide_review, guide_at FROM series WHERE id = %s", (sid,), one=True) if cur else None
+    days = guia.split_days(serie["guide"])[1] if serie and serie["guide"] else []
+    return render_template("guia.html", names=[r["name"] for r in names], rows=names, serie=serie, ndays=len(days),
+                           job=guia.status(), running=guia.is_running())
+
+
+@app.get("/guia/estado")
+def guia_estado():
+    st = guia.status()
+    return jsonify(running=guia.is_running(), total=st.get("total", 0), done=st.get("done", 0),
+                   error=st.get("error"), series_id=st.get("series_id"))
+
+
+@app.post("/guia/<int:sid>/recorregir")
+def guia_recorregir(sid):
+    row = db.query("SELECT guide FROM series WHERE id = %s", (sid,), one=True)
+    if not row or not row["guide"].strip():
+        flash("Esa serie no tiene guía guardada.")
+    elif not guia.start(sid, row["guide"]):
+        flash("Ya hay una guía corrigiéndose; espera a que termine.")
+    return redirect(url_for("guia_page", serie=sid))
+
+
+@app.post("/guia/<int:sid>/guardar")
+def guia_guardar(sid):
+    text = request.form.get("guia", "").strip()
+    db.query("UPDATE series SET guide = %s WHERE id = %s", (text, sid))
+    flash("Guía guardada tal cual (sin corregir).")
+    return redirect(url_for("guia_page", serie=sid))
 
 
 # ---------- ajustes ----------

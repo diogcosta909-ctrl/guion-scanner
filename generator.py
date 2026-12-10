@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import analyzer
 import db
+import guia
 import insights
 import predictor
 
@@ -27,18 +28,11 @@ def _fmt_metrics(m):
     return ", ".join(parts) or "sin analíticas"
 
 
-def build_prompt(series_id, idea, n, st, dia=None):
-    serie = db.query("SELECT name, bible FROM series WHERE id = %s", (series_id,), one=True)
-    data = [r for r in insights.rows() if r["series_id"] == series_id]
+def knowledge_parts():
+    """Lo que el scanner ha aprendido (reglas, estudio de los vídeos y de la cuenta), como bloques de texto."""
+    parts = []
     rules = db.query("""SELECT text, confidence, evidence_n FROM rules WHERE active
                         ORDER BY (source = 'manual') DESC, evidence_n DESC LIMIT 14""")
-    ranked = insights.best_worst(data)
-    lo, hi = st["duration_min"], st["duration_max"]
-    parts = [
-        f"SERIE: {serie['name']}",
-        f"BIBLIA DE LA SERIE:\n{serie['bible'].strip() or '(sin definir: respeta el estilo de los episodios anteriores)'}",
-        "CHECKLIST:\n" + "\n".join(f"- {l}" for l in str(st["checklist"]).splitlines() if l.strip()),
-    ]
     if rules:
         parts.append("REGLAS APRENDIDAS (con su confianza; las débiles son solo hipótesis):\n" +
                      "\n".join(f"- {r['text']} [{r['confidence']}, {r['evidence_n']} vídeos]" for r in rules))
@@ -53,6 +47,20 @@ def build_prompt(series_id, idea, n, st, dia=None):
                      "\n".join(f"+ {x['punto']}" for x in acc.get("fortalezas", [])[:4]) + "\n" +
                      "\n".join(f"- {x['punto']}" for x in acc.get("debilidades", [])[:4]) +
                      (f"\nRetención: {acc['retencion']}" if acc.get("retencion") else ""))
+    return parts
+
+
+def build_prompt(series_id, idea, n, st, dia=None):
+    serie = db.query("SELECT name, bible FROM series WHERE id = %s", (series_id,), one=True)
+    data = [r for r in insights.rows() if r["series_id"] == series_id]
+    ranked = insights.best_worst(data)
+    lo, hi = st["duration_min"], st["duration_max"]
+    parts = [
+        f"SERIE: {serie['name']}",
+        f"BIBLIA DE LA SERIE:\n{serie['bible'].strip() or '(sin definir: respeta el estilo de los episodios anteriores)'}",
+        "CHECKLIST:\n" + "\n".join(f"- {l}" for l in str(st["checklist"]).splitlines() if l.strip()),
+    ]
+    parts.extend(knowledge_parts())
     wps = analyzer.WPS_DEFAULT
     parts.append(f"OBJETIVO: el vídeo debe durar MÍNIMO {lo} s y MÁXIMO {hi} s, sin excepciones (se calcula a {wps} palabras por segundo: "
                  f"suma de TODAS las líneas L entre {int(lo * wps + .999)} y {int(hi * wps)} palabras; cuéntalas antes de responder), giro emocional antes del segundo {st['reveal_max_s']}, lección de {st['lesson_max_s']} s como máximo, "
@@ -69,6 +77,11 @@ def build_prompt(series_id, idea, n, st, dia=None):
     sample = next((r for r in data if r["script"].strip()), None)
     if not ranked and sample:
         parts.append("EJEMPLO DE FORMATO:\n" + sample["script"])
+    if dia and (serie_guide := db.query("SELECT guide FROM series WHERE id = %s", (series_id,), one=True)["guide"].strip()):
+        ctxg = guia.day_context(serie_guide, dia)
+        if ctxg:
+            parts.append(f"GUÍA DE LA SERIE (ya corregida; el día {dia} sale de aquí: respeta su historia, sus personajes y su dilema; "
+                         f"solo adáptalo si hace falta para cumplir duración, giro y checklist):\n{ctxg}")
     if dia:
         recent = sorted((r for r in data if r["script"].strip() and r.get("published_at")), key=lambda r: r["published_at"])[-2:]
         parts.append(f"ESTE ES EL EPISODIO Nº {dia} de la serie (Día/Parte {dia}): continúa la historia desde donde acabó el anterior, con los mismos personajes y tono, "

@@ -21,3 +21,8 @@ window.addEventListener('hashchange',()=>{show();window.scrollTo(0,0)});show()})
 const tick=async()=>{try{const s=await (await fetch('/estudio/estado')).json();
 const el=sp.querySelector('.st');if(el)el.textContent=s.running?({solo:'① Estudiando vídeos… ',comparacion:'② Comparando… ',final:'③ Estudios finales… '}[s.phase]?({solo:'① Estudiando vídeos… ',comparacion:'② Comparando… ',final:'③ Estudios finales… '}[s.phase]+s.done+'/'+s.total):s.phase=='cuenta'?'SCAN: cuenta…':'SCAN: estudio final…'):'';
 if(s.running)setTimeout(tick,3000);else location.reload()}catch(_){setTimeout(tick,5000)}};tick()})();
+
+(function(){const sp=document.querySelector('[data-guia="1"]');if(!sp)return;
+const tick=async()=>{try{const s=await (await fetch('/guia/estado')).json();
+const el=sp.querySelector('.st');if(el)el.textContent=s.running?(s.total?('Corrigiendo… '+s.done+'/'+s.total+' tandas de días'):'Leyendo la guía…'):'';
+if(s.running)setTimeout(tick,3000);else location.reload()}catch(_){setTimeout(tick,5000)}};tick()})();

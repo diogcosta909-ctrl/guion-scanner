@@ -45,6 +45,10 @@ UPDATE episodes e SET tiktok_id = (SELECT raw->>'video_id' FROM snapshots s WHER
                                    AND raw->>'video_id' IS NOT NULL ORDER BY taken_at DESC LIMIT 1) WHERE e.tiktok_id IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS episodes_external_idx ON episodes(external_id) WHERE external_id IS NOT NULL;
 ALTER TABLE series ADD COLUMN IF NOT EXISTS bible TEXT NOT NULL DEFAULT '';
+ALTER TABLE series ADD COLUMN IF NOT EXISTS guide TEXT NOT NULL DEFAULT '';
+ALTER TABLE series ADD COLUMN IF NOT EXISTS guide_orig TEXT NOT NULL DEFAULT '';
+ALTER TABLE series ADD COLUMN IF NOT EXISTS guide_review JSONB;
+ALTER TABLE series ADD COLUMN IF NOT EXISTS guide_at TIMESTAMPTZ;
 CREATE TABLE IF NOT EXISTS rules (
   id SERIAL PRIMARY KEY,
   text TEXT NOT NULL,

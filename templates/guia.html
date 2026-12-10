@@ -15,6 +15,7 @@
 {% if serie and serie.guide %}{% set rv = serie.guide_review or {} %}
 <div class="card"><h2>{{ serie.name }} <span class="sub">· {{ ndays }} días · corregida {{ serie.guide_at|local }}</span></h2>
 {% if rv.fallidos %}<span class="hd bad">No se pudieron corregir</span><ul class="pts bad">{% for f in rv.fallidos %}<li>{{ f }}</li>{% endfor %}<li>Toca «Volver a corregir»: solo repite esos días.</li></ul>{% endif %}
+{% if rv.repaso %}<span class="hd mid">Repaso final de coherencia</span><ul class="pts mid">{% for f in rv.repaso %}<li>{{ f }}</li>{% endfor %}</ul>{% endif %}
 {% if rv.resumen %}<p>{{ rv.resumen }}</p>{% endif %}
 {% set cnt = {'bien':0,'mejorado':0,'rehecho':0,'publicado':0} %}{% for d in rv.dias or [] %}{% if cnt.update({d.estado: cnt.get(d.estado,0)+1}) %}{% endif %}{% endfor %}
 <div class="chk4"><span class="pill">{{ cnt.publicado }} publicados</span><span class="pill ok">{{ cnt.bien }} bien</span><span class="pill mid">{{ cnt.mejorado }} mejorados</span><span class="pill no">{{ cnt.rehecho }} rehechos</span></div>

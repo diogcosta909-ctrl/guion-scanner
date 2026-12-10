@@ -26,7 +26,8 @@ Tu trabajo: corregir cada día para que, al convertirlo en guion, salga SIEMPRE 
 6) Ningún dilema, escena, giro o frase repetido o muy parecido a otro día (compara con los demás días y con los episodios ya publicados).
 7) Continuidad: cada día arranca de donde acabó el anterior y deja el siguiente enganchado; respeta la biblia, los personajes y el arco de la guía.
 8) Aplica las reglas y estudios aprendidos: repite lo que funciona y elimina lo que falló en vídeos reales.
-Cada cambio debe apoyarse en un dato real del scanner (un vídeo con su métrica, una regla o un estudio) y ese dato va en «evidencia»; si no tienes dato que lo respalde, no lo cambies. Reglas de edición: cambia SOLO lo que falla; si un día ya está bien, devuélvelo igual (estado "bien"). No cambies el arco general ni los hechos que otros días necesitan. Mantén EXACTAMENTE el mismo formato, cabeceras, campos y orden del bloque original (si el original tiene «Día 6 — título», «Dilema: A / B», etc., el corregido también). No añadas comentarios dentro del texto del día: las notas van en su campo. Si un campo dice «FALTA» (por ejemplo «Engancha con el día siguiente»), rellénalo tú con lo que se deduce del día siguiente y de los dilemas: qué cambia en el día N+1 según la opción que gane, sin romper la historia ni destapar nada. Si el autor dejó NOTAS con fallos conocidos de la guía (dilemas repetidos, reglas que chocan, escenarios repetidos), arréglalos en los días que te toca corregir sin tocar los días ya publicados.
+Cada cambio debe apoyarse en un dato real del scanner (un vídeo con su métrica, una regla o un estudio) y ese dato va en «evidencia»; si no tienes dato que lo respalde, no lo cambies. 9) Es UNA serie cerrada de N días que tiene que llegar hasta el último día: cada día añade un paso a la MISMA historia y el último la cierra. Si la guía tiene un elemento que se construye día a día (por ejemplo una carta que se escribe letra a letra y se va llenando), respeta exactamente qué existe en cada día: nunca adelantes una revelación que la guía reserva para más tarde, nunca contradigas lo anterior (si un objeto sigue en casa un día, no puede estar ya entregado al siguiente) y haz que las dos opciones de cada dilema converjan en el mismo día siguiente sin romper el arco. Ninguna opción de dilema ni ninguna línea puede violar las reglas fijas del preámbulo (por ejemplo «Santa existe siempre»).
+Reglas de edición: cambia SOLO lo que falla; si un día ya está bien, devuélvelo igual (estado "bien"). No cambies el arco general ni los hechos que otros días necesitan. Mantén EXACTAMENTE el mismo formato, cabeceras, campos y orden del bloque original (si el original tiene «Día 6 — título», «Dilema: A / B», etc., el corregido también). No añadas comentarios dentro del texto del día: las notas van en su campo. Si un campo dice «FALTA» (por ejemplo «Engancha con el día siguiente»), rellénalo tú con lo que se deduce del día siguiente y de los dilemas: qué cambia en el día N+1 según la opción que gane, sin romper la historia ni destapar nada. Si el autor dejó NOTAS con fallos conocidos de la guía (dilemas repetidos, reglas que chocan, escenarios repetidos), arréglalos en los días que te toca corregir sin tocar los días ya publicados.
 Responde directamente, sin deliberar largo: tu respuesta es solo el JSON. Responde SOLO con un JSON válido:
 {"dias":[{"dia":6,"estado":"bien|mejorado|rehecho","nota":"una frase con el veredicto del día","cambios":["qué cambiaste y por qué, breve"],"evidencia":["dato del scanner que lo respalda: vídeo y métrica o regla, breve"],"texto":"el bloque completo del día ya corregido"}]}
 Un elemento por cada día recibido, en el mismo orden y con el mismo número."""
@@ -201,6 +202,50 @@ def _tokens(chars, ndays):
     return min(14000, max(8000, int(chars / 2.0) + 600 * ndays + 2000))
 
 
+def _dilema(text):
+    m = re.search(r"^\s*dilema\s*:\s*(.+)$", text, re.I | re.M)
+    return [o.strip() for o in m.group(1).split(" / ")] if m else []
+
+
+def lint(days, published=0):
+    """Fallos que se comprueban por código en la guía corregida (días como {'dia','texto'})."""
+    out, seen = [], {}
+    for d in days:
+        opts = _dilema(d["texto"])
+        new = d["dia"] > published
+        for o in opts if new else []:
+            if len(o) > 25:
+                out.append(f"Día {d['dia']}: la opción «{o}» tiene {len(o)} caracteres (máximo 25).")
+            if "(" in o:
+                out.append(f"Día {d['dia']}: la opción «{o}» lleva texto entre paréntesis; solo debe ir la opción.")
+        if len(opts) == 2:
+            key = frozenset(re.sub(r"\W+", " ", o.lower()).strip() for o in opts)
+            if key in seen and new:
+                out.append(f"Días {seen[key]} y {d['dia']}: tienen exactamente el mismo dilema.")
+            seen.setdefault(key, d["dia"])
+    return out
+
+
+CONSIST_SYSTEM = """Eres el editor jefe de una serie cerrada de vídeos cortos de TikTok. Te paso la guía ya corregida día a día. Haz el REPASO FINAL DE COHERENCIA de la serie completa, como un guionista que lee todos los días seguidos de principio a fin.
+Busca: (1) revelaciones adelantadas o repetidas respecto al arco; (2) contradicciones entre días (un objeto que sale de casa y luego sigue ahí, algo que ya pasó y se vuelve a descubrir, una opción de dilema cuya consecuencia choca con el día siguiente); (3) dilemas repetidos o casi iguales en distintos días; (4) opciones o líneas que violan las reglas fijas del preámbulo; (5) campos que describen otra cosa que la escena del día (por ejemplo un dilema que no tiene que ver con lo que pasa); (6) reglas técnicas de producción metidas dentro de la historia; (7) el último día no cierra la serie, o la serie no avanza de forma continua hasta el último día.
+También recibes los fallos que ya detectó el código (longitud de opciones, dilemas iguales): arréglalos.
+Solo puedes cambiar los días que NO están publicados. Cambia lo mínimo y mantén el formato exacto del bloque. Si todo está bien, devuelve la lista vacía.
+Responde SOLO con un JSON válido: {"problemas":[{"dia":10,"motivo":"qué contradecía o fallaba","texto":"el bloque completo del día ya corregido"}]}"""
+
+
+def _consistency(ctx, pre, days, published, notes_lint):
+    info = "\n\n".join(d["texto"] for d in days)
+    content = (f"{ctx}\n\nPREÁMBULO DE LA GUÍA:\n{pre or '(ninguno)'}\n\nDÍAS YA PUBLICADOS (no se tocan): {published}\n\n"
+               + ("FALLOS DETECTADOS POR EL CÓDIGO:\n" + "\n".join(f"- {x}" for x in notes_lint) + "\n\n" if notes_lint else "")
+               + f"GUÍA COMPLETA ({len(days)} días):\n{info}")
+    r = analyzer._ask(CONSIST_SYSTEM, content, 14000, generator.GEN_MODEL, NO_THINK)
+    out = {}
+    for x in r.get("problemas") or []:
+        if isinstance(x, dict) and str(x.get("dia", "")).isdigit() and int(x["dia"]) > published and str(x.get("texto") or "").strip():
+            out[int(x["dia"])] = (str(x.get("motivo") or "")[:300], str(x["texto"]).strip())
+    return out
+
+
 def _head(text, n=170):
     return " ".join(text.split())[:n]
 
@@ -256,7 +301,7 @@ def review(series_id, text, published=0):
             content = (f"{ctx}\n\nPREÁMBULO DE LA GUÍA:\n{pre or '(ninguno)'}\n\n"
                        f"ARCO COMPLETO (resumen original de todos los días):\n{arc}\n\n"
                        + (f"DÍAS YA CORREGIDOS ANTES (no repitas sus dilemas ni escenas):\n" + "\n".join(fixed_heads) + "\n\n" if fixed_heads else "")
-                       + f"DÍAS A CORREGIR AHORA ({d['dia']}), separados por =====:\n{d['texto']}")
+                       + f"LA SERIE TIENE {len(days)} DÍAS EN TOTAL (este es el {d['dia']} de {len(days)}).\nDÍAS A CORREGIR AHORA ({d['dia']}), separados por =====:\n{d['texto']}")
             try:
                 r = analyzer._ask(SYSTEM, content, _tokens(len(d["texto"]), 1), generator.GEN_MODEL, NO_THINK)
                 got = {int(x.get("dia")): x for x in (r.get("dias") or []) if isinstance(x, dict) and str(x.get("dia", "")).isdigit()}
@@ -272,8 +317,32 @@ def review(series_id, text, published=0):
     if fallidos and len(fallidos) == len(days_todo):
         raise ValueError(fallidos[0])
     done_days = [done_days[k] for k in sorted(done_days)]
+    repaso = []
+    if not fallidos:
+        for ronda in range(2):
+            fails = lint(done_days, published)
+            try:
+                fixes = _consistency(ctx, pre, done_days, published, fails)
+            except Exception as exc:
+                repaso.append(f"Repaso final no disponible: {str(exc)[:160]}")
+                break
+            if not fixes and not fails:
+                break
+            for d in done_days:
+                if d["dia"] in fixes:
+                    motivo, texto = fixes[d["dia"]]
+                    if len(texto) >= 0.3 * len(d["texto"]):
+                        d["texto"] = texto
+                        d["estado"] = "mejorado" if d["estado"] in ("bien", "mejorado") else d["estado"]
+                        d["cambios"] = (d.get("cambios") or []) + [f"Repaso de coherencia: {motivo}"]
+                        repaso.append(f"Día {d['dia']}: {motivo}")
+            if not fixes:
+                break
+        pend = lint(done_days, published)
+        if pend:
+            repaso.append("Sigue pendiente: " + " ".join(pend))
     guide = "\n\n".join(([pre] if pre else []) + [d["texto"] for d in done_days])
-    review_ = {"dias": [{k: v for k, v in d.items() if k != "texto"} for d in done_days], "n": len(done_days), "publicados": published, "fallidos": fallidos}
+    review_ = {"dias": [{k: v for k, v in d.items() if k != "texto"} for d in done_days], "n": len(done_days), "publicados": published, "fallidos": fallidos, "repaso": repaso}
     try:
         info = "\n".join(f"- Día {d['dia']} [{d['estado']}]: {_head(d['texto'], 260)} · {d['nota']}" for d in done_days)
         s = analyzer._ask(SUMMARY_SYSTEM, f"{ctx}\n\nGUÍA CORREGIDA:\n{info}", 1800, generator.GEN_MODEL, NO_THINK)

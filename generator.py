@@ -107,6 +107,8 @@ def build_prompt(series_id, idea, n, st, dia=None):
     cierre = st.get("cierre") or "dilema"
     CIERRES = {"dilema": "cierre con dilema sin respuesta correcta.",
                "pregunta": "CIERRE SIN VOTACIÓN: la última línea es una pregunta abierta que invite a comentar (que se entienda sola); el campo closing va vacío: [].",
+               "seco": "CORTE EN SECO (obligatorio): el vídeo se corta en el punto de máxima tensión, a mitad de una acción o de una frase, sin resolver nada; "
+                       "la última línea es corta y queda abierta (puede acabar en «…»). Sin pregunta, sin despedida, sin «continuará» y sin resumen. El campo closing va vacío: [].",
                "nada": "CIERRE SIN PREGUNTA NI VOTACIÓN: el vídeo termina con un remate redondo (emoción o giro final); el campo closing va vacío: []."}
     head = ([f"SERIE: {serie['name']}",
              f"BIBLIA DE LA SERIE:\n{serie['bible'].strip() or '(sin definir: respeta el estilo de los episodios anteriores)'}"]
@@ -217,9 +219,13 @@ def score_variant(script, st):
     cierre = st.get("cierre") or "dilema"
     if cierre != "dilema":
         checks = [c for c in checks if c["label"] != "Cierra con dilema"]
+        last = re.sub(r"^L\d+\s+[^:]{1,40}:\s*", "", str(script).strip().splitlines()[-1]) if lines else ""
         if cierre == "pregunta" and lines:
-            last = str(script).strip().splitlines()[-1]
             checks.append({"label": "Cierra con pregunta para comentarios", "ok": "?" in last, "value": ""})
+        if cierre == "seco" and lines:
+            nw = len(last.split())
+            checks.append({"label": "Corte en seco: última línea corta, abierta y sin pregunta", "ok": "?" not in last and nw <= 12 and "continuar" not in last.lower(),
+                           "value": f"{nw} palabras"})
     score = round(100 * sum(c["ok"] for c in checks) / len(checks))
     return {"features": feats, "checks": checks, "score": score, "note": note}
 
@@ -433,8 +439,9 @@ def _review(v, sc, others, st, repeated, gc=None):
                "conflictos_de_otras_variantes": others,
                "OBLIGATORIO": "esta variante repite la historia de otra: cambia su conflicto central" if repeated else None}
     if (st.get("cierre") or "dilema") != "dilema":
-        payload["CIERRE"] = ("sin votación: la última línea es una pregunta abierta para comentarios; closing = []" if st["cierre"] == "pregunta"
-                             else "sin pregunta ni votación: remate redondo; closing = []") + " (ignora la regla 4 del dilema)"
+        payload["CIERRE"] = {"pregunta": "sin votación: la última línea es una pregunta abierta para comentarios; closing = []",
+                             "seco": "CORTE EN SECO: la última línea se corta en plena tensión, a mitad de acción o de frase, 12 palabras máx., sin pregunta ni «continuará»; closing = []",
+                             "nada": "sin pregunta ni votación: remate redondo; closing = []"}[st["cierre"]] + " (ignora la regla 4 del dilema)"
     if st.get("exp"):
         payload["EXPERIMENTO_OBLIGATORIO"] = st["exp"][st["exp_arm"]]
     if st.get("suelto"):
@@ -483,7 +490,7 @@ def generate(series_id, idea, n, st, dia=None):
     if gc:
         n = min(n, 2)
         if _norm(gc["campos"].get("dilema", "")).startswith("sin votacion"):
-            st = {**st, "cierre": "nada"}
+            st = {**st, "cierre": "seco" if "corte en seco" in _norm(gc["campos"]["dilema"]) else "nada"}
         m = re.search(r"dura[^\n]*?(\d{2})\s*(?:a|–|-)\s*(\d{2})\s*s\b", gc["reglas"])
         if m and max(st["duration_min"], int(m.group(1))) <= min(st["duration_max"], int(m.group(2))):
             st = {**st, "duration_min": max(st["duration_min"], int(m.group(1))), "duration_max": min(st["duration_max"], int(m.group(2)))}
@@ -504,7 +511,7 @@ def generate(series_id, idea, n, st, dia=None):
 
     def kit(v):
         try:
-            return brain.make_kit(v, dia, sin_encuesta=(st.get("cierre") or "dilema") != "dilema" or not v.get("closing"), examples=examples)
+            return brain.make_kit(v, dia, label=(gc["texto"].split()[0] if gc and gc["texto"].split()[0] in ("Parte", "Episodio", "Capítulo") else "Día"), sin_encuesta=(st.get("cierre") or "dilema") != "dilema" or not v.get("closing"), examples=examples)
         except Exception as exc:
             return {"error": str(exc)[:120]}
     with ThreadPoolExecutor(max_workers=max(1, len(refined))) as pool:

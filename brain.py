@@ -264,7 +264,7 @@ Reglas: nunca «sígueme», ni pedir compartir, ni nombrar libros; cada opción,
 Si recibes «opciones_fijas», las opciones son esas mismas palabras con un emoji delante. Si recibes «sin_encuesta», deja opciones en []."""
 
 
-def make_kit(v, dia=None, sin_encuesta=False, examples=None):
+def make_kit(v, dia=None, sin_encuesta=False, examples=None, label="Día"):
     payload = {"guion": v["script"], "cierre": v.get("closing") or None}
     if v.get("closing") and len(v["closing"]) == 2:
         payload["opciones_fijas"] = v["closing"]
@@ -279,7 +279,7 @@ def make_kit(v, dia=None, sin_encuesta=False, examples=None):
            "opciones": [] if payload.get("sin_encuesta") else [str(o).strip() for o in (raw.get("opciones") or [])][:2],
            "comentario": str(raw.get("comentario_fijo") or "").strip(), "fotograma_0": str(raw.get("fotograma_0") or "").strip()}
     if dia and kit["titulo"]:
-        kit["titulo"] = re.sub(r"\s*\((?:D[ií]a|Parte)\s*\d+\)\s*$", "", kit["titulo"]) + f" (Día {dia})"
+        kit["titulo"] = re.sub(r"\s*\((?:D[ií]a|Parte|Episodio|Cap[ií]tulo)\s*\d+\)\s*$", "", kit["titulo"]) + f" ({label} {dia})"
     kit["avisos"] = [f"La opción «{o}» pasa de 25 caracteres" for o in kit["opciones"] if len(o) > 25]
     kit["bloque"] = "\n\n".join(x for x in (kit["titulo"], kit["linea"], " ".join("#" + h for h in kit["hashtags"]),
                                            "\n".join([kit["pregunta"]] + kit["opciones"]).strip()) if x)

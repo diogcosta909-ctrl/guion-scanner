@@ -212,6 +212,8 @@ def lint(days, published=0):
     out, seen = [], {}
     for d in days:
         opts = _dilema(d["texto"])
+        if any(o.lower().startswith("sin votaci") for o in opts):
+            continue
         new = d["dia"] > published
         for o in opts if new else []:
             if len(o) > 25:

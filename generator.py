@@ -276,9 +276,9 @@ def _code_issues(v, gc):
     body = " ".join(re.sub(r"^L\d+\s+[^:]{1,40}:\s*", "", l.strip()) for l in v["script"].splitlines() if l.strip())
     m = re.search(r"«([^»]+)»", camp.get("palabra para compartir", ""))
     if m:
-        head = " ".join(body.split()[: int(5 * analyzer.WPS_DEFAULT) + 3])
-        if _norm(m.group(1)) not in _norm(head):
-            issues.append(f"La palabra para compartir «{m.group(1)}» debe sonar en los primeros 5 s")
+        head = " ".join(re.sub(r"^L\d+\s+[^:]{1,40}:\s*", "", l.strip()) for l in [x for x in v["script"].splitlines() if x.strip()][:2])
+        if _norm(m.group(1).strip("¡!¿?")) not in _norm(head):
+            issues.append(f"La palabra para compartir «{m.group(1)}» debe sonar en L01 o L02, justo después del gancho")
     esc = re.sub(r"\(.*?\)", "", camp.get("escribe", "")).strip(" .…")
     if len(esc) >= 3 and _norm(esc) not in _norm(body):
         issues.append(f"Tiene que aparecer lo que escribe Mateo: «{esc}»")

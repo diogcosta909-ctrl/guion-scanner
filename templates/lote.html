@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block body %}
+<h1>Resultado</h1>
+<div class="card"><b>{{ done|length }} vídeos actualizados</b> <span class="sub">de {{ total }} capturas{% if skipped %} · {{ skipped }} se quedaron fuera (máximo 24 por vez){% endif %}</span>
+{% for d in done %}<div class="ldr"><a href="{{ url_for('episodio', eid=d.ep.id) }}">{{ d.ep.title[:52] }}</a><span class="sub">{{ d.found|join(', ') }}</span></div>{% else %}<p class="sub">Ninguna captura se pudo asignar.</p>{% endfor %}</div>
+{% if lost %}<div class="card"><b>⚠ Sin asignar ({{ lost|length }})</b><p class="sub">No supe de qué vídeo eran. Súbelas desde su tarjeta en Pendientes.</p>
+{% for l in lost %}<div class="ldr"><span>{{ (l.caption or 'sin título visible')[:60] }}</span><span class="sub">{{ l.n }} capt.{% if l.views %} · {{ l.views }} vistas{% endif %}</span></div>{% endfor %}</div>{% endif %}
+{% if errors %}<div class="card"><b>Errores de lectura ({{ errors|length }})</b><p class="sub">{{ errors[0][:160] }}</p></div>{% endif %}
+<a class="btn" href="{{ url_for('pendientes') }}">← Volver a Pendientes</a>{% endblock %}

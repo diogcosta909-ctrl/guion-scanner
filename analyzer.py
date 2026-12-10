@@ -170,7 +170,9 @@ Responde SOLO con un JSON con estas claves. Pon null en lo que no se vea con cla
 - duration_s: duración del vídeo en segundos si se ve
 - retention: lista de {"t": segundo, "pct": porcentaje}. Incluye CADA punto con etiqueta (por ejemplo "0:14 53%" -> {"t":14,"pct":53}).
   Si hay un gráfico de retención sin todas las etiquetas, lee la curva con los ejes cada 2 segundos aproximadamente (porcentaje entero) y empieza en t=0. Lista vacía si no hay gráfico.
-  Si hay varias capturas, une los puntos sin repetir segundos."""
+  Si hay varias capturas, une los puntos sin repetir segundos.
+- caption: el título o descripción del vídeo tal como se lee en la captura (null si no aparece)
+- published: la fecha de publicación si se ve (texto tal cual), si no null"""
 
 
 def _prepare_image(data):
@@ -200,6 +202,8 @@ def extract_analytics(images):
         if t is not None and pct is not None:
             ret.append({"t": t, "pct": pct})
     data["retention"] = sorted({p["t"]: p for p in ret}.values(), key=lambda p: p["t"])
+    data["caption"] = str(raw.get("caption") or "").strip() or None
+    data["published"] = str(raw.get("published") or "").strip() or None
     return data
 
 

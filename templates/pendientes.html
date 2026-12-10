@@ -5,6 +5,10 @@
 <div class="prog"><i style="width:{{ (cov.complete / cov.total * 100) if cov.total else 0 }}%"></i></div>
 <div class="cov"><div><b>{{ cov.script }}</b>guion</div><div><b>{{ cov.avg }}</b>media vista</div><div><b>{{ cov.full }}</b>% completo</div><div><b>{{ cov.curve }}</b>curva</div></div>
 <p class="sub" style="margin-bottom:0">Completo = guion + duración media + % que lo ve entero + curva de retención. Sube las capturas de TikTok Studio de cada vídeo (resumen y gráfico de retención) y Claude lee los datos. Van primero los más vistos.</p></div>
+<form class="card" method="post" action="{{ url_for('pendientes_lote') }}" enctype="multipart/form-data" data-busy="Leyendo capturas… (puede tardar un minuto)">
+<b>⚡ Subir muchas de golpe</b>
+<p class="sub">Elige hasta 24 capturas de varios vídeos a la vez. Claude lee el título o las vistas de cada una, las asigna a su vídeo y junta las del mismo vídeo (resumen + retención). Mejor si las haces seguidas y en orden, así las que no enseñan el título van con la anterior.</p>
+<input type="file" name="capturas" accept="image/*" multiple required><p><button class="btn">Leer todas</button></p></form>
 <nav class="chips" style="position:static;margin-top:0">{% for k,l in filters %}<a href="?f={{ k }}" class="{{ 'on' if k==f }}">{{ l }}</a>{% endfor %}</nav>
 {% for e in items %}<div class="card pend" id="e{{ e.id }}">{% set link = tt(e) %}<a class="th" {% if link %}href="{{ link }}" target="_blank" rel="noopener"{% else %}href="{{ url_for('episodio', eid=e.id) }}"{% endif %}>{{ cover(e) }}</a><div>
 <h3><a {% if link %}href="{{ link }}" target="_blank" rel="noopener"{% else %}href="{{ url_for('episodio', eid=e.id) }}"{% endif %}>{{ e.title }}</a></h3>

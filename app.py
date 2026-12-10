@@ -20,7 +20,7 @@ import predictor
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY") or os.environ.get("ADMIN_PASSWORD") or "sin-clave"
-app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = 60 * 1024 * 1024
 TZ = ZoneInfo("Europe/Andorra")
 MAX_IMAGES = 6
 
@@ -412,6 +412,103 @@ def pendientes():
         f, [r for r in data if f in r["miss"]])
     shown.sort(key=lambda r: -(r["views"] or 0))
     return render_template("pendientes.html", items=shown, cov=insights.coverage(data), f=f, filters=PEND_FILTERS)
+
+
+# ---------- subida en lote ----------
+LOTE_MAX = 24
+
+
+def _norm(t):
+    return re.sub(r"[^a-z0-9áéíóúñü ]+", " ", (t or "").lower()).split()
+
+
+def _match(d, eps):
+    """Episodio al que pertenece una captura: por el título que se lee o, si no, por las vistas."""
+    cap = set(_norm(d.get("caption")))
+    best, score = None, 0.0
+    if len(cap) >= 3:
+        for e in eps:
+            tw = set(_norm(e["title"]))
+            s = len(cap & tw) / max(1, min(len(cap), len(tw)))
+            if s > score:
+                best, score = e, s
+    if best and score >= 0.6:
+        return best
+    v = d.get("views")
+    if v:
+        near = [e for e in eps if e["views"] and abs(e["views"] - v) <= 0.04 * max(e["views"], v)]
+        if len(near) == 1:
+            return near[0]
+    return None
+
+
+def _merge(group):
+    out = {"retention": []}
+    pts = {}
+    for d in group:
+        for k, v in d.items():
+            if k == "retention":
+                for p in v:
+                    pts.setdefault(p["t"], p)
+            elif out.get(k) is None and v is not None:
+                out[k] = v
+    out["retention"] = sorted(pts.values(), key=lambda p: p["t"])
+    return out
+
+
+def _group_results(results, eps):
+    groups = []
+    for d in results:
+        ep = _match(d, eps)
+        has_id = ep is not None or d.get("caption") or d.get("views")
+        cur = groups[-1] if groups else None
+        if ep is not None:
+            if not (cur and cur["ep"] and cur["ep"]["id"] == ep["id"]):
+                cur = None
+            if cur is None:
+                cur = {"ep": ep, "items": [], "caption": d.get("caption")}
+                groups.append(cur)
+        elif has_id or cur is None:
+            if not (cur and not cur["ep"] and not has_id):
+                cur = {"ep": None, "items": [], "caption": d.get("caption")}
+                groups.append(cur)
+        cur["items"].append(d)
+    return groups
+
+
+@app.post("/pendientes/lote")
+def pendientes_lote():
+    files = [f for f in request.files.getlist("capturas") if f.filename]
+    if not files:
+        flash("Elige las capturas.")
+        return redirect(url_for("pendientes"))
+    skipped = max(0, len(files) - LOTE_MAX)
+    blobs = [f.read() for f in files[:LOTE_MAX]]
+
+    def one(b):
+        try:
+            return analyzer.extract_analytics([b]), None
+        except Exception as exc:
+            return None, str(exc)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        res = list(pool.map(one, blobs))
+    errors = [e for _, e in res if e]
+    eps = insights.rows()
+    done, lost = [], []
+    for g in _group_results([d for d, _ in res if d], eps):
+        merged = _merge(g["items"])
+        if g["ep"] is None:
+            lost.append({"caption": g["caption"], "n": len(g["items"]), "views": merged.get("views")})
+            continue
+        found = [lab for k, lab in (("views", "vistas"), ("avg_watch_s", "media vista"), ("full_watch_pct", "% completo")) if merged.get(k) is not None]
+        if merged["retention"]:
+            found.append(f"curva de {len(merged['retention'])} puntos")
+        if not found:
+            lost.append({"caption": g["ep"]["title"], "n": len(g["items"]), "views": None})
+            continue
+        _insert_snapshot(g["ep"]["id"], "captura", merged)
+        done.append({"ep": g["ep"], "found": found, "n": len(g["items"])})
+    return render_template("lote.html", done=done, lost=lost, errors=errors, skipped=skipped, total=len(blobs))
 
 
 # ---------- playbook ----------

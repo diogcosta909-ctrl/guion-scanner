@@ -800,6 +800,10 @@ def guia_page():
             flash("Pon la serie y pega la guía.")
             return redirect(url_for("guia_page"))
         sid = _series_id(name)
+        db.query("UPDATE series SET guide = %s, guide_orig = %s, guide_review = NULL, guide_at = now() WHERE id = %s", (text, text, sid))
+        if request.form.get("accion") == "guardar":
+            flash("Guía guardada sin corregir.")
+            return redirect(url_for("guia_page", serie=sid))
         if not guia.start(sid, text, request.form.get("publicados", type=int) or 0):
             flash("Ya hay una guía corrigiéndose; espera a que termine.")
         return redirect(url_for("guia_page", serie=sid))
@@ -808,8 +812,10 @@ def guia_page():
     cur = next((r for r in names if r["id"] == sid), None)
     serie = db.query("SELECT id, name, guide, guide_orig, guide_review, guide_at FROM series WHERE id = %s", (sid,), one=True) if cur else None
     days = guia.split_days(serie["guide"])[1] if serie and serie["guide"] else []
+    job = guia.status()
     return render_template("guia.html", names=[r["name"] for r in names], rows=names, serie=serie, ndays=len(days),
-                           job=guia.status(), running=guia.is_running())
+                           job=job, running=guia.is_running(),
+                           interrupted=bool(job.get("running")) and not guia.is_running() and bool(serie) and job.get("series_id") == serie["id"])
 
 
 @app.get("/guia/estado")

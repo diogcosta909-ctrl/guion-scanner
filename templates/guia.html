@@ -1,14 +1,15 @@
 {% extends "base.html" %}{% from "_c.html" import series_field %}{% block body %}
 <h1>🗺 Guía de la serie</h1>
 {% if running %}<div class="card" data-guia="1"><h2>Corrigiendo la guía…</h2><p class="sub st">Empezando…</p><p class="sub">Puedes salir de la pantalla: sigue en segundo plano.</p></div>
+{% elif interrupted %}<div class="card"><span class="hd bad">Corrección interrumpida</span><ul class="pts bad"><li>El servidor se reinició a mitad (pasa al publicar una actualización). La guía que pegaste está guardada sin corregir; toca «Volver a corregir» para lanzarla otra vez.</li></ul></div>
 {% elif job.error and job.series_id == (serie.id if serie else 0) %}<div class="card"><span class="hd bad">No pude corregirla</span><ul class="pts bad"><li>{{ job.error }}</li></ul></div>{% endif %}
 <form class="card" method="post" data-busy="Enviando…">
 <label>Serie a la que pertenece</label>{{ series_field(names, serie.name if serie else '') }}
 <label>Pega la guía entera (todos los días con su dilema)</label>
 <textarea name="guia" style="min-height:200px;font-family:inherit" placeholder="Día 1 — …&#10;Día 2 — …" required></textarea>
 <label>Días ya publicados (no se tocan)</label><input type="number" name="publicados" min="0" placeholder="Ej.: 7 → corrige del día 8 en adelante">
-<p class="sub">Cada día debe empezar con «Día 1», «Día 2»… La IA corrige cada día con lo aprendido (qué funciona y qué no) y te devuelve la guía entera corregida. Queda guardada en la serie: cuando pidas «el día 6», el generador ya sabe de qué va.</p>
-<button class="btn" type="submit">🔧 Corregir guía</button></form>
+<p class="sub">Cada día debe empezar con «Día 1», «Día 2»… La IA corrige cada día con lo aprendido (qué funciona y qué no) y te devuelve la guía entera corregida. Se guarda en la serie nada más pegarla (y se reemplaza por la corregida al terminar): cuando pidas «el día 6», el generador ya sabe de qué va.</p>
+<div class="row"><button class="btn" type="submit">🔧 Corregir guía</button><button class="btn sec" type="submit" name="accion" value="guardar">💾 Guardar sin corregir</button></div></form>
 {% set done = rows|selectattr('has')|list %}
 {% if done %}<div class="card"><h2>Series con guía</h2><div class="row">{% for r in done %}<a class="btn sm {{ '' if serie and serie.id==r.id else 'sec' }}" href="{{ url_for('guia_page', serie=r.id) }}">✓ {{ r.name }}</a>{% endfor %}</div></div>{% endif %}
 {% if serie and serie.guide %}{% set rv = serie.guide_review or {} %}

@@ -54,7 +54,18 @@ def build_prompt(series_id, idea, n, st, dia=None):
     serie = db.query("SELECT name, bible FROM series WHERE id = %s", (series_id,), one=True)
     data = [r for r in insights.rows() if r["series_id"] == series_id]
     ranked = insights.best_worst(data)
+    scope = "de la serie"
+    if len([r for r in ranked if (r.get("script") or "").strip()]) < 2:
+        pool = [r for r in insights.rows() if (r.get("script") or "").strip()]
+        if len(pool) > len(ranked):
+            ranked, scope = insights.best_worst(pool), "de la cuenta"
     lo, hi = st["duration_min"], st["duration_max"]
+    gtxt = (serie_g := db.query("SELECT guide FROM series WHERE id = %s", (series_id,), one=True)["guide"]).strip()
+    grules = guia.split_days(gtxt)[0] if gtxt else ""
+    if grules:
+        m = re.search(r"dura[^\n]*?(\d{2})\s*(?:a|–|-)\s*(\d{2})\s*s\b", grules)
+        if m and max(lo, int(m.group(1))) <= min(hi, int(m.group(2))):
+            lo, hi = max(lo, int(m.group(1))), min(hi, int(m.group(2)))
     parts = [
         f"SERIE: {serie['name']}",
         f"BIBLIA DE LA SERIE:\n{serie['bible'].strip() or '(sin definir: respeta el estilo de los episodios anteriores)'}",
@@ -68,17 +79,19 @@ def build_prompt(series_id, idea, n, st, dia=None):
     if data:
         parts.append("EPISODIOS ANTERIORES (no repitas ideas, escenas ni frases):\n" +
                      "\n".join(f"- {r['title']}" for r in data[:12]))
-    for tag, r in [("MEJOR EPISODIO (imita su estructura, no su contenido)", ranked[0] if ranked else None),
-                   ("SEGUNDO MEJOR", ranked[1] if len(ranked) > 1 else None),
-                   ("PEOR EPISODIO (evita sus fallos)", ranked[-1] if len(ranked) > 2 else None)]:
+    for tag, r in [(f"MEJOR EPISODIO {scope.upper()} (imita su estructura, no su contenido)", ranked[0] if ranked else None),
+                   (f"SEGUNDO MEJOR {scope.upper()}", ranked[1] if len(ranked) > 1 else None),
+                   (f"PEOR EPISODIO {scope.upper()} (evita sus fallos)", ranked[-1] if len(ranked) > 2 else None)]:
         if r:
             lessons = "\n".join(f"  · {x}" for x in ((r.get("study") or {}).get("aprendizaje") or []))
             parts.append(f"{tag}: {r['title']} — {_fmt_metrics(r['m'])}\n{r['script']}" + (f"\nLO QUE APRENDIMOS DE ÉL:\n{lessons}" if lessons else ""))
     sample = next((r for r in data if r["script"].strip()), None)
     if not ranked and sample:
         parts.append("EJEMPLO DE FORMATO:\n" + sample["script"])
-    if dia and (serie_guide := db.query("SELECT guide FROM series WHERE id = %s", (series_id,), one=True)["guide"].strip()):
-        ctxg = guia.day_context(serie_guide, dia)
+    if grules:
+        parts.append("REGLAS FIJAS DE LA GUÍA DE ESTA SERIE (mandan sobre el checklist general si chocan; el esqueleto de líneas, quién habla en cada una y el ritmo son obligatorios):\n" + grules)
+    if dia and gtxt:
+        ctxg = guia.day_context(gtxt, dia)
         if ctxg:
             parts.append(f"GUÍA DE LA SERIE (ya corregida; el día {dia} sale de aquí: respeta su historia, sus personajes y su dilema; "
                          f"solo adáptalo si hace falta para cumplir duración, giro y checklist):\n{ctxg}")

@@ -1,4 +1,4 @@
-"""Estudio de la IA: analiza cada vídeo (guion + métricas) y resume qué funciona y qué no para alimentar el playbook."""
+"""Estudio de la IA: tres estudios por vídeo (solo, comparado, final), scan de la cuenta y scan final para el playbook."""
 import json
 import os
 import statistics
@@ -14,16 +14,35 @@ import insights
 MODEL = os.environ.get("GEN_MODEL", "claude-sonnet-5-5")
 STALE_S = 150
 
-STUDY_SYSTEM = """Eres el analista de guiones de una serie de vídeos cortos de TikTok (POV interactivos). Estudias UN vídeo: su guion y sus métricas, comparados con el resto de la cuenta. Tu estudio alimenta un playbook, así que cada afirmación debe apoyarse en un dato que te doy o en una línea concreta del guion (cita L07, L12…). Este vídeo tiene TODOS los datos (guion, vistas, media vista, % completo, curva de retención y origen del público): úsalos todos y sé preciso, sin generalidades. Relaciona la curva con las líneas del guion: en qué segundo cae la gente y qué línea suena ahí. No inventes métricas que no aparezcan. Un solo vídeo no prueba causas: habla de indicios. El % de público «Para ti» es la señal más importante de viralidad: cuanto más alto, más lo empuja TikTok a desconocidos. Compara siempre con la mediana de la cuenta.
-Responde SOLO con un JSON con estas claves:
-- veredicto: "funcionó" | "normal" | "flojo" | "sin_datos" (según vistas y % Para ti frente a la mediana de la cuenta)
-- resumen: 1-2 frases con lo esencial
-- funciono: lista de hasta 4 cosas que probablemente ayudaron (con línea L## y el dato)
-- fallo: lista de hasta 4 cosas que probablemente frenaron (igual)
-- estructura: {"gancho": "...", "giro": "...", "leccion": "...", "dilema": "..."}, una frase por clave evaluando cómo está resuelto en ESTE guion (qué línea, qué segundo aproximado, si es fuerte o flojo)
+SOLO_SYSTEM = """Eres el analista de guiones de una serie de vídeos cortos de TikTok (POV interactivos). ESTUDIO 1 — SOLO EL VÍDEO: analiza UN vídeo por sí mismo, sin compararlo con ningún otro: su guion línea a línea (L01, L02…), su estructura y sus propias métricas (vistas, media vista, % completo, curva de retención, origen del público). Cita siempre línea del guion y segundo aproximado. Relaciona la curva con el guion: en qué segundo cae la gente y qué línea suena ahí; qué tramo la sostiene. No inventes datos.
+Responde SOLO con un JSON:
+- resumen: 1-2 frases sobre cómo es el vídeo por sí mismo
+- fuerte: lista de hasta 5 puntos fuertes (con L## y segundo/dato)
+- debil: lista de hasta 5 puntos débiles (con L## y segundo/dato)
+- estructura: {"gancho","giro","leccion","dilema"}: una frase cada uno evaluando cómo está resuelto (qué línea, qué segundo, fuerte o flojo)
+- retencion: lista de hasta 4 {"segundo": número, "linea": "L##", "lectura": "qué pasa ahí"} con las caídas o subidas más importantes de la curva
+- publico: 1 frase sobre el origen del público de este vídeo"""
+
+COMP_SYSTEM = """Eres el analista de una cuenta de TikTok de series POV. ESTUDIO 2 — COMPARACIÓN: comparas UN vídeo con los datos de los OTROS vídeos de la cuenta (no ves su guion, solo números y títulos). Recibes su posición (percentiles y diferencia con la mediana de los demás), la comparación con su misma serie, franja horaria y tramo de duración, su curva de retención frente a la media de los otros, su origen de público frente a la media, y los vídeos vecinos de su serie. El % «Para ti» es la señal más valiosa. Con pocos vídeos en un grupo (n<4) di que es una pista, no una conclusión. No inventes datos.
+Responde SOLO con un JSON:
+- veredicto: "funcionó" | "normal" | "flojo" (según vistas y % Para ti frente a los otros vídeos)
+- resumen: 1-2 frases con su posición en la cuenta
+- mejor_que: lista de hasta 5 {"punto","dato"} donde está por encima de los otros
+- peor_que: lista de hasta 5 {"punto","dato"} donde está por debajo
+- curva: 1-2 frases comparando su retención con la media (segundo en que se separa)
+- publico: 1 frase comparando su origen de público con la media
+- contexto: 1 frase sobre su serie, hora y duración frente al grupo"""
+
+FINAL_SYSTEM = """Eres el estratega de guiones de una cuenta de TikTok de series POV. ESTUDIO 3 — FINAL DEL VÍDEO: junta el estudio 1 (el vídeo por sí mismo, con su guion) y el estudio 2 (comparado con los otros vídeos). Cruza ambos: lo que aparece en los dos es lo más fiable; si se contradicen, dilo. El objetivo es saber exactamente DÓNDE FALLA y DÓNDE ESTÁ BIEN este vídeo, con línea del guion (L##) y segundo, y qué cambiar en el siguiente. No inventes datos; un solo vídeo no prueba causas, habla de indicios.
+Responde SOLO con un JSON:
+- veredicto: "funcionó" | "normal" | "flojo"
+- resumen: 2 frases con la conclusión
+- funciono: lista de hasta 5 cosas que están bien (L##, segundo, dato y si lo confirman los dos estudios)
+- fallo: lista de hasta 5 cosas que fallan (igual)
+- estructura: {"gancho","giro","leccion","dilema"}: una frase cada uno con el veredicto final
 - aprendizaje: lista de 1 a 3 reglas concretas y accionables para guiones futuros
 - confianza: "baja" | "media" | "alta"
-- datos_que_faltan: lista (p. ej. "curva de retención", "% Para ti", "guion")"""
+- datos_que_faltan: lista de datos que faltan o están en duda"""
 
 ACCOUNT_SYSTEM = """Eres el analista de la CUENTA de TikTok @escribirconpinti (series POV interactivas). Estudias la cuenta como un todo, SIN mirar guiones concretos: solo números agregados de vídeos con datos completos (vistas, % Para ti, % visto completo, retención, origen del público, serie, hora, duración, tipo de gancho/dilema) y los patrones estadísticos ya calculados. Responde qué series, horas, duraciones y formatos mueven la cuenta, cómo evoluciona (tendencia), de dónde viene el público, cómo es la curva de retención típica y dónde está el techo y el suelo. El % «Para ti» alto es lo más valioso. Cada punto debe citar el dato y el número de vídeos (n); con n<5 es hipótesis. No inventes datos ni mezcles causas con correlaciones.
 Responde SOLO con un JSON:
@@ -47,7 +66,7 @@ Responde SOLO con un JSON:
 
 
 def signature(r):
-    return "".join(str(int(x)) for x in (
+    return "v3:" + "".join(str(int(x)) for x in (
         bool((r.get("script") or "").strip()), r.get("views") is not None, r.get("avg_watch_s") is not None,
         r.get("full_watch_pct") is not None, len(r.get("retention") or []) >= 3, r.get("fyp_pct") is not None))
 
@@ -63,11 +82,10 @@ def context(data):
             "_views_sorted": sorted(r["views"] for r in with_v)}
 
 
-def payload(r, ctx):
+def payload(r):
+    """Datos del vídeo por sí mismo (estudio 1): sin ninguna comparación."""
     f = r.get("features") or {}
     ai, t = f.get("ai") or {}, f.get("timing") or {}
-    ranked = ctx["_views_sorted"]
-    pct = round(100 * sum(1 for v in ranked if v <= (r.get("views") or 0)) / len(ranked)) if ranked and r.get("views") else None
     m = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in r["m"].items() if v is not None}
     pts = r.get("retention") or []
     curve = {f"{t_}s": round(insights.ret_at(pts, t_), 1) for t_ in insights.CHECKPOINTS if insights.ret_at(pts, t_) is not None} if len(pts) >= 3 else None
@@ -76,11 +94,53 @@ def payload(r, ctx):
         "duracion_s": r.get("ep_duration") or f.get("duration_s"),
         "metricas": m, "avg_watch_s": r.get("avg_watch_s"), "seguidores_nuevos": r.get("new_followers"),
         "origen_publico_pct": r.get("sources"), "curva_retencion_pct": curve,
-        "posicion_en_la_cuenta": {"percentil_vistas": pct, **{k: v for k, v in ctx.items() if not k.startswith("_")}},
         "estructura_detectada": {**{k: ai.get(k) for k in ("hook_type", "hook_line", "reveal_line", "dilema_type", "open_loop") if ai.get(k) is not None},
                                  **{k: round(v, 1) for k, v in t.items() if isinstance(v, (int, float))}},
         "guion": (r.get("script") or "")[:6000] or None,
     }
+
+
+def _pctl(vals, v):
+    vals = [x for x in vals if x is not None]
+    return round(100 * sum(1 for x in vals if x < v) / len(vals)) if vals and v is not None else None
+
+
+def comparison_payload(r, data):
+    """Datos del vídeo frente a los OTROS vídeos completos (estudio 2)."""
+    others = [x for x in data if x["id"] != r["id"] and x.get("views") and not insights.missing(x)]
+    out = {"titulo": r["title"], "serie": r["series"], "otros_videos": len(others), "metricas_vs_otros": {}}
+    for key, label in insights.OUTCOMES.items():
+        v = r["m"].get(key)
+        ov = [x["m"].get(key) for x in others]
+        if v is not None and any(o is not None for o in ov):
+            out["metricas_vs_otros"][key] = {"este": round(v, 2), "mediana_otros": _med(ov), "percentil_entre_otros": _pctl(ov, v)}
+    same = [x for x in others if x["series"] == r["series"]]
+    out["misma_serie"] = {"n": len(same), "mediana_vistas": _med([x["views"] for x in same]), "mediana_para_ti_pct": _med([x["m"].get("fyp_pct") for x in same]),
+                          "mediana_completo_pct": _med([x["m"].get("full_watch_pct") for x in same])}
+    for key in ("franja", "dur_tramo", "finde", "hook_type", "dilema_type"):
+        val = insights.feature_value(r, key)
+        if val is None:
+            continue
+        grp = [x for x in others if str(insights.feature_value(x, key)) == str(val)]
+        out[f"mismo_{key}"] = {"valor": val, "n": len(grp), "mediana_vistas": _med([x["views"] for x in grp]), "mediana_para_ti_pct": _med([x["m"].get("fyp_pct") for x in grp])}
+    avg = {c["t"]: c["pct"] for c in insights.avg_curve(others)}
+    mine = {t: insights.ret_at(r.get("retention"), t) for t in insights.CHECKPOINTS}
+    out["curva_retencion"] = {f"{t}s": {"este": round(mine[t], 1), "media_otros": round(avg[t], 1)} for t in insights.CHECKPOINTS if mine.get(t) is not None and t in avg}
+    src = {}
+    for k, lab in insights.SOURCE_LABELS.items():
+        vals = [x["sources"].get(k) for x in others if x.get("sources") and x["sources"].get(k) is not None]
+        mv = (r.get("sources") or {}).get(k)
+        if vals and mv is not None:
+            src[lab] = {"este": mv, "media_otros": round(statistics.fmean(vals), 1)}
+    out["origen_publico_vs_media"] = src
+    chron = sorted((x for x in same if x.get("published_at")), key=lambda x: x["published_at"])
+    before = [x for x in chron if x["published_at"] < r["published_at"]][-3:] if r.get("published_at") else []
+    after = [x for x in chron if x["published_at"] > r["published_at"]][:3] if r.get("published_at") else []
+    row = lambda x: {"titulo": x["title"], "vistas": x["views"], "para_ti_pct": x.get("fyp_pct"), "completo_pct": x["m"].get("full_watch_pct")}
+    out["vecinos_de_su_serie"] = {"anteriores": [row(x) for x in before], "siguientes": [row(x) for x in after]}
+    rank = sorted(others, key=lambda x: -x["views"])
+    out["top3_cuenta"], out["bottom3_cuenta"] = [row(x) for x in rank[:3]], [row(x) for x in rank[-3:]]
+    return out
 
 
 def _norm(raw):
@@ -92,6 +152,29 @@ def _norm(raw):
             "estructura": {k: str(est.get(k)).strip() for k in ("gancho", "giro", "leccion", "dilema") if est.get(k)},
             "aprendizaje": lst("aprendizaje", 3), "confianza": raw.get("confianza") if raw.get("confianza") in ("baja", "media", "alta") else "baja",
             "datos_que_faltan": lst("datos_que_faltan", 6)}
+
+
+def _txt(x):
+    return str(x or "").strip()
+
+
+def _norm_solo(raw):
+    est = raw.get("estructura") if isinstance(raw.get("estructura"), dict) else {}
+    ret = []
+    for x in raw.get("retencion") or []:
+        if isinstance(x, dict) and x.get("lectura"):
+            ret.append({"segundo": analyzer.to_int(x.get("segundo")), "linea": _txt(x.get("linea")), "lectura": _txt(x["lectura"])})
+    return {"resumen": _txt(raw.get("resumen")), "fuerte": [_txt(x) for x in raw.get("fuerte") or [] if _txt(x)][:5],
+            "debil": [_txt(x) for x in raw.get("debil") or [] if _txt(x)][:5],
+            "estructura": {k: _txt(est.get(k)) for k in ("gancho", "giro", "leccion", "dilema") if est.get(k)}, "retencion": ret[:4], "publico": _txt(raw.get("publico"))}
+
+
+def _norm_comp(raw):
+    def pts(k):
+        return [{"punto": _txt(x.get("punto")), "dato": _txt(x.get("dato"))} for x in raw.get(k) or [] if isinstance(x, dict) and _txt(x.get("punto"))][:5]
+    ver = raw.get("veredicto") if raw.get("veredicto") in ("funcionó", "normal", "flojo") else "normal"
+    return {"veredicto": ver, "resumen": _txt(raw.get("resumen")), "mejor_que": pts("mejor_que"), "peor_que": pts("peor_que"),
+            "curva": _txt(raw.get("curva")), "publico": _txt(raw.get("publico")), "contexto": _txt(raw.get("contexto"))}
 
 
 def study_episode(eid, ctx=None):
@@ -114,8 +197,12 @@ def study_episode(eid, ctx=None):
                 feats["script_source"] = old["script_source"]
             db.query("UPDATE episodes SET features = %s WHERE id = %s", (db.json_(feats), eid))
             r["features"] = feats
-    raw = analyzer._ask(STUDY_SYSTEM, json.dumps(payload(r, ctx), ensure_ascii=False), max_tokens=1800, model=MODEL)
+    dumps = lambda o: json.dumps(o, ensure_ascii=False, default=str)
+    solo = _norm_solo(analyzer._ask(SOLO_SYSTEM, dumps(payload(r)), max_tokens=2200, model=MODEL))
+    comp = _norm_comp(analyzer._ask(COMP_SYSTEM, dumps(comparison_payload(r, data)), max_tokens=1800, model=MODEL))
+    raw = analyzer._ask(FINAL_SYSTEM, dumps({"titulo": r["title"], "estudio_1_solo_el_video": solo, "estudio_2_comparado_con_otros": comp}), max_tokens=2200, model=MODEL)
     study = _norm(raw)
+    study["solo"], study["comparacion"] = solo, comp
     db.query("UPDATE episodes SET study = %s, study_sig = %s, study_at = now() WHERE id = %s",
              (db.json_(study), signature(r), eid))
     return study

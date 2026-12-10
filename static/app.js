@@ -19,5 +19,5 @@ window.addEventListener('hashchange',()=>{show();window.scrollTo(0,0)});show()})
 
 (function(){const sp=document.querySelector('[data-study="1"]');if(!sp)return;
 const tick=async()=>{try{const s=await (await fetch('/estudio/estado')).json();
-const el=sp.querySelector('.st');if(el)el.textContent=s.running?(s.phase=='cuenta'?'② Estudiando la cuenta…':s.phase=='resumiendo'?'③ Estudio final…':`① Estudiando vídeos… ${s.done}/${s.total}`):'';
+const el=sp.querySelector('.st');if(el)el.textContent=s.running?(s.phase=='cuenta'?'② Scan de la cuenta…':s.phase=='resumiendo'?'③ Scan final…':`① Estudiando vídeos… ${s.done}/${s.total}`):'';
 if(s.running)setTimeout(tick,3000);else location.reload()}catch(_){setTimeout(tick,5000)}};tick()})();

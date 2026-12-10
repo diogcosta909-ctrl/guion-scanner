@@ -28,15 +28,28 @@
 
 {% set st = ep.study %}
 <div class="card"><h2>🧠 Estudio de la IA</h2>
-{% if st %}<p><span class="pill {{ {'funcionó':'firme','normal':'probable'}.get(st.veredicto,'débil') }}">{{ st.veredicto }}</span> <span class="sub">confianza {{ st.confianza }}</span></p>
+{% if st %}
+<details open><summary><b>③ Estudio final</b> · <span class="pill {{ {'funcionó':'firme','normal':'probable'}.get(st.veredicto,'débil') }}">{{ st.veredicto }}</span> <span class="sub">confianza {{ st.confianza }}</span></summary>
 <p>{{ st.resumen }}</p>
-{% if st.funciono %}<b>✅ Ayudó</b><ul>{% for i in st.funciono %}<li>{{ i }}</li>{% endfor %}</ul>{% endif %}
-{% if st.fallo %}<b>⚠️ Frenó</b><ul>{% for i in st.fallo %}<li>{{ i }}</li>{% endfor %}</ul>{% endif %}
+{% if st.funciono %}<b>✅ Dónde está bien</b><ul>{% for i in st.funciono %}<li>{{ i }}</li>{% endfor %}</ul>{% endif %}
+{% if st.fallo %}<b>⚠️ Dónde falla</b><ul>{% for i in st.fallo %}<li>{{ i }}</li>{% endfor %}</ul>{% endif %}
 {% if st.estructura %}<table>{% for k,l in [('gancho','Gancho'),('giro','Giro'),('leccion','Lección'),('dilema','Dilema')] %}{% if st.estructura.get(k) %}<tr><th>{{ l }}</th><td>{{ st.estructura[k] }}</td></tr>{% endif %}{% endfor %}</table>{% endif %}
 {% if st.aprendizaje %}<b>📌 Para el próximo guion</b><ul>{% for i in st.aprendizaje %}<li>{{ i }}</li>{% endfor %}</ul>{% endif %}
-{% if st.datos_que_faltan %}<p class="sub">Para estudiarlo mejor faltan: {{ st.datos_que_faltan|join(', ') }}.</p>{% endif %}
-{% else %}<p class="sub">Aún no estudiado. La IA lee el guion y las métricas, los compara con el resto de la cuenta y apunta qué ayudó y qué frenó.</p>{% endif %}
-<form method="post" action="{{ url_for('estudiar', eid=ep.id) }}" data-busy="Estudiando…">{% if ep_missing %}<p class="sub">Se estudiará cuando esté completo. Falta: {{ ep_missing|join(', ') }}.</p>{% else %}<button class="btn {{ 'sec' if st else '' }} sm">{{ 'Volver a estudiar' if st else '🧠 Estudiar este vídeo' }}</button>{% endif %}</form></div>
+{% if st.datos_que_faltan %}<p class="sub">En duda o faltan: {{ st.datos_que_faltan|join(', ') }}.</p>{% endif %}</details>
+{% set so = st.solo %}{% if so %}<details style="margin-top:10px"><summary><b>① Solo el vídeo</b></summary>
+<p>{{ so.resumen }}</p>
+{% if so.fuerte %}<b>💪 Fuerte</b><ul>{% for i in so.fuerte %}<li>{{ i }}</li>{% endfor %}</ul>{% endif %}
+{% if so.debil %}<b>⚠️ Débil</b><ul>{% for i in so.debil %}<li>{{ i }}</li>{% endfor %}</ul>{% endif %}
+{% if so.estructura %}<table>{% for k,l in [('gancho','Gancho'),('giro','Giro'),('leccion','Lección'),('dilema','Dilema')] %}{% if so.estructura.get(k) %}<tr><th>{{ l }}</th><td>{{ so.estructura[k] }}</td></tr>{% endif %}{% endfor %}</table>{% endif %}
+{% if so.retencion %}<b>📉 Retención y guion</b><ul>{% for i in so.retencion %}<li>{{ i.segundo ~ ' s · ' if i.segundo is not none }}{{ i.linea ~ ' · ' if i.linea }}{{ i.lectura }}</li>{% endfor %}</ul>{% endif %}
+{% if so.publico %}<p><b>👥 Público:</b> {{ so.publico }}</p>{% endif %}</details>{% endif %}
+{% set co = st.comparacion %}{% if co %}<details style="margin-top:10px"><summary><b>② Comparado con los otros vídeos</b> · <span class="pill {{ {'funcionó':'firme','normal':'probable'}.get(co.veredicto,'débil') }}">{{ co.veredicto }}</span></summary>
+<p>{{ co.resumen }}</p>
+{% if co.mejor_que %}<b>⬆️ Mejor que los demás en</b><ul>{% for i in co.mejor_que %}<li>{{ i.punto }}{{ ' — ' ~ i.dato if i.dato }}</li>{% endfor %}</ul>{% endif %}
+{% if co.peor_que %}<b>⬇️ Peor que los demás en</b><ul>{% for i in co.peor_que %}<li>{{ i.punto }}{{ ' — ' ~ i.dato if i.dato }}</li>{% endfor %}</ul>{% endif %}
+{% for k,l in [('curva','📉 Curva'),('publico','👥 Público'),('contexto','🧭 Contexto')] %}{% if co.get(k) %}<p><b>{{ l }}:</b> {{ co[k] }}</p>{% endif %}{% endfor %}</details>{% endif %}
+{% else %}<p class="sub">Aún no estudiado. La IA hace 3 estudios de este vídeo: ① solo el vídeo (guion + métricas), ② comparado con los otros vídeos y ③ final, que junta ambos y dice dónde falla y dónde está bien.</p>{% endif %}
+<form method="post" action="{{ url_for('estudiar', eid=ep.id) }}" data-busy="Haciendo los 3 estudios…" style="margin-top:10px">{% if ep_missing %}<p class="sub">Se estudiará cuando esté completo. Falta: {{ ep_missing|join(', ') }}.</p>{% else %}<button class="btn {{ 'sec' if st else '' }} sm">{{ 'Volver a estudiar' if st else '🧠 Hacer los 3 estudios' }}</button>{% endif %}</form></div>
 
 {% if pred and pred.score is not none %}<div class="card"><h2>Predicho antes de publicar</h2><p>Nota checklist <b>{{ pred.score }}</b>{% if pred.model and pred.model.ret14 %} · retención 14 s prevista <b>{{ pred.model.ret14.value|num }}%</b> (real: {{ ep.m.ret14|unit(0,'%') }}){% endif %}</p></div>{% endif %}
 <div class="card"><h2>Analíticas</h2>

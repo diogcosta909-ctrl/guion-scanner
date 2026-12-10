@@ -1,19 +1,19 @@
 {% extends "base.html" %}{% block body %}
 <h1>Playbook</h1>
-<div class="card" data-study="{{ 1 if running else 0 }}"><b>🧠 Estudio de la IA en 3 pasos</b>
-<p class="sub">Solo con vídeos que tienen todos los datos completos.<br>① Estudio de cada vídeo (guion + métricas) · ② Estudio de la cuenta (series, horas, público, retención, tendencia) · ③ Estudio final: junta ① y ② y de ahí salen las reglas.</p>
-<div class="cov"><div><b>{{ n_studied }}</b>① vídeos estudiados</div><div><b>{{ n_pending }}</b>listos para estudiar</div><div><b>{{ n_incomplete }}</b>incompletos</div><div><b>{{ '✓' if account.resumen else '—' }}</b>② cuenta</div><div><b>{{ '✓' if summary.funciona or summary.no_funciona else '—' }}</b>③ final</div></div>
-<p class="st sub">{% if running %}{{ {'cuenta':'② Estudiando la cuenta…','resumiendo':'③ Estudio final…'}.get(job.phase, '① Estudiando vídeos… ' ~ (job.done or 0) ~ '/' ~ (job.total or 0)) }}{% elif job.error %}Último error: {{ job.error }}{% endif %}</p>
-<div class="row">{% if not running %}<form method="post" action="{{ url_for('estudio_lanzar') }}"><button class="btn" {{ 'disabled' if not n_pending and n_studied < 3 }}>🧠 Hacer los 3 estudios</button></form>
-<form method="post" action="{{ url_for('estudio_cuenta') }}" data-busy="Estudiando la cuenta…"><button class="btn sec sm" {{ 'disabled' if n_studied + n_pending < 3 }}>② Solo cuenta</button></form>
-<form method="post" action="{{ url_for('estudio_resumen') }}" data-busy="Estudio final…"><button class="btn sec sm" {{ 'disabled' if n_studied < 3 }}>③ Solo final</button></form>{% endif %}</div></div>
-{% if account.resumen %}<div class="card"><b>② Estudio de la cuenta</b><div class="sub">Con {{ account.n }} vídeos completos.</div><p>{{ account.resumen }}</p>
+<div class="card" data-study="{{ 1 if running else 0 }}"><b>🔎 SCAN total de la IA</b>
+<p class="sub">Solo con vídeos que tienen todos los datos completos.<br>① Cada vídeo tiene sus 3 estudios (solo, comparado con los otros y final) en su ficha · ② Scan de la cuenta con todos los números (series, horas, público, retención, tendencia) · ③ Scan final: junta los estudios de todos los vídeos con el de la cuenta, y de ahí salen las reglas.</p>
+<div class="cov"><div><b>{{ n_studied }}</b>① vídeos estudiados</div><div><b>{{ n_pending }}</b>listos para estudiar</div><div><b>{{ n_incomplete }}</b>incompletos</div><div><b>{{ '✓' if account.resumen else '—' }}</b>② scan cuenta</div><div><b>{{ '✓' if summary.funciona or summary.no_funciona else '—' }}</b>③ scan final</div></div>
+<p class="st sub">{% if running %}{{ {'cuenta':'② Scan de la cuenta…','resumiendo':'③ Scan final…'}.get(job.phase, '① Estudiando vídeos (3 estudios cada uno)… ' ~ (job.done or 0) ~ '/' ~ (job.total or 0)) }}{% elif job.error %}Último error: {{ job.error }}{% endif %}</p>
+<div class="row">{% if not running %}<form method="post" action="{{ url_for('estudio_lanzar') }}"><button class="btn" {{ 'disabled' if not n_pending and n_studied < 3 }}>🔎 SCAN total</button></form>
+<form method="post" action="{{ url_for('estudio_cuenta') }}" data-busy="Scan de la cuenta…"><button class="btn sec sm" {{ 'disabled' if n_studied + n_pending < 3 }}>② Solo cuenta</button></form>
+<form method="post" action="{{ url_for('estudio_resumen') }}" data-busy="Scan final…"><button class="btn sec sm" {{ 'disabled' if n_studied < 3 }}>③ Solo final</button></form>{% endif %}</div></div>
+{% if account.resumen %}<div class="card"><b>② Scan de la cuenta</b><div class="sub">Con {{ account.n }} vídeos completos.</div><p>{{ account.resumen }}</p>
 {% if account.fortalezas %}<h2 style="margin-top:12px">💪 Fortalezas</h2>{% for i in account.fortalezas %}<div class="rule"><div>{{ i.punto }}<div class="sub">{{ i.evidencia }}</div></div></div>{% endfor %}{% endif %}
 {% if account.debilidades %}<h2 style="margin-top:12px">⚠️ Debilidades</h2>{% for i in account.debilidades %}<div class="rule"><div>{{ i.punto }}<div class="sub">{{ i.evidencia }}</div></div></div>{% endfor %}{% endif %}
 {% if account.series %}<h2 style="margin-top:12px">Series</h2>{% for i in account.series %}<div class="rule"><div><b>{{ i.serie }}</b> · {{ i.lectura }}</div></div>{% endfor %}{% endif %}
 {% for k,l in [('audiencia','👥 Público'),('retencion','📉 Retención'),('tendencia','📈 Tendencia')] %}{% if account.get(k) %}<p><b>{{ l }}:</b> {{ account[k] }}</p>{% endif %}{% endfor %}
 {% if account.vacios %}<p class="sub">Faltan datos: {{ account.vacios|join('; ') }}.</p>{% endif %}</div>{% endif %}
-{% if summary.funciona or summary.no_funciona %}<div class="card"><b>③ Estudio final: lo que funciona y lo que no</b><div class="sub">Une {{ summary.n }} vídeos estudiados{{ ' y el estudio de la cuenta' if summary.con_cuenta }}.</div>
+{% if summary.funciona or summary.no_funciona %}<div class="card"><b>③ Scan final: lo que funciona y lo que no</b><div class="sub">Une los estudios de {{ summary.n }} vídeos{{ ' y el scan de la cuenta' if summary.con_cuenta }}.</div>
 {% if summary.funciona %}<h2 style="margin-top:12px">✅ Funciona</h2>{% for i in summary.funciona %}<div class="rule"><div>{{ i.punto }}<div class="sub">{{ i.evidencia }}</div></div></div>{% endfor %}{% endif %}
 {% if summary.no_funciona %}<h2 style="margin-top:12px">❌ No funciona</h2>{% for i in summary.no_funciona %}<div class="rule"><div>{{ i.punto }}<div class="sub">{{ i.evidencia }}</div></div></div>{% endfor %}{% endif %}
 {% if summary.experimentos %}<h2 style="margin-top:12px">🧪 Probar en los próximos</h2>{% for i in summary.experimentos %}<div class="rule"><div>{{ i }}</div></div>{% endfor %}{% endif %}

@@ -611,7 +611,7 @@ def playbook_claude():
 @app.post("/estudio/lanzar")
 def estudio_lanzar():
     if study.start():
-        flash("Estudio en marcha: la IA analiza vídeo a vídeo. Puedes cerrar la página, sigue sola.")
+        flash("SCAN en marcha: 3 estudios por vídeo, luego la cuenta y el resumen final. Puedes cerrar la página, sigue sola.")
     else:
         flash("Ya hay un estudio en marcha.")
     return redirect(url_for("pendientes") if request.form.get("next") == "pendientes" else url_for("playbook"))

@@ -24,7 +24,7 @@ def _fmt_metrics(m):
     return ", ".join(parts) or "sin analíticas"
 
 
-def build_prompt(series_id, idea, n, st):
+def build_prompt(series_id, idea, n, st, dia=None):
     serie = db.query("SELECT name, bible FROM series WHERE id = %s", (series_id,), one=True)
     data = [r for r in insights.rows() if r["series_id"] == series_id]
     rules = db.query("""SELECT text, confidence, evidence_n FROM rules WHERE active
@@ -65,6 +65,13 @@ def build_prompt(series_id, idea, n, st):
     sample = next((r for r in data if r["script"].strip()), None)
     if not ranked and sample:
         parts.append("EJEMPLO DE FORMATO:\n" + sample["script"])
+    if dia:
+        recent = sorted((r for r in data if r["script"].strip() and r.get("published_at")), key=lambda r: r["published_at"])[-2:]
+        parts.append(f"ESTE ES EL EPISODIO Nº {dia} de la serie (Día/Parte {dia}): continúa la historia desde donde acabó el anterior, con los mismos personajes y tono, "
+                     "sin repetir escenas, y deja claro el avance respecto al episodio anterior.")
+        if recent:
+            parts.append("ÚLTIMOS EPISODIOS PUBLICADOS (para dar continuidad; el final del último es tu punto de partida):\n" +
+                         "\n\n".join(f"{r['title']}\n{r['script']}" for r in recent))
     parts.append(f"IDEA PARA ESTE EPISODIO: {idea.strip() or 'propón tú una idea nueva y original'}")
     parts.append(f"Escribe {n} variantes MUY distintas entre sí (otro ángulo del giro y otro dilema).")
     return "\n\n".join(parts)
@@ -100,8 +107,8 @@ def score_variant(script, st):
     return {"features": feats, "checks": checks, "score": score, "note": note}
 
 
-def generate(series_id, idea, n, st):
-    raw = analyzer._ask(GEN_SYSTEM, build_prompt(series_id, idea, n, st), max_tokens=7000, model=GEN_MODEL)
+def generate(series_id, idea, n, st, dia=None):
+    raw = analyzer._ask(GEN_SYSTEM, build_prompt(series_id, idea, n, st, dia), max_tokens=7000, model=GEN_MODEL)
     variants = [v for v in raw.get("variants") or [] if isinstance(v, dict) and str(v.get("script", "")).strip()]
     if not variants:
         raise ValueError("Claude no devolvió ninguna variante")

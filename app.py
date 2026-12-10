@@ -696,12 +696,14 @@ def generar():
     if request.method == "POST":
         sid = request.form.get("series_id", type=int)
         idea = request.form.get("idea", "")
+        if request.form.get("dia", type=int):
+            idea = f"[Episodio {request.form.get('dia', type=int)}] {idea}".strip()
         n = min(max(request.form.get("n", type=int) or int(st["variants"]), 1), 5)
         if not sid:
             flash("Elige una serie (créala en Series si no existe).")
             return redirect(url_for("generar"))
         try:
-            variants = generator.generate(sid, idea, n, st)
+            variants = generator.generate(sid, idea, n, st, request.form.get("dia", type=int))
         except Exception as exc:
             flash(f"No pude generar los guiones: {exc}")
             return redirect(url_for("generar"))

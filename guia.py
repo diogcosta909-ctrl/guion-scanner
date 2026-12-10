@@ -112,6 +112,30 @@ def parse(guide):
     return rules, out
 
 
+def parts(series_id):
+    """Las partes de la serie por separado: reglas, prohibido, historia (de qué va) y episodios (días de la guía)."""
+    r = db.query("SELECT guide, guide_rules, guide_forbidden, guide_story FROM series WHERE id = %s", (series_id,), one=True) or {}
+    pre, days = split_days(r.get("guide") or "")
+    return {"reglas": (r.get("guide_rules") or "").strip() or pre.strip(), "prohibido": (r.get("guide_forbidden") or "").strip(),
+            "historia": (r.get("guide_story") or "").strip(), "dias": days}
+
+
+HEADS = {"reglas": re.compile(r"^\s*[=#\-\s]*REGLAS\b.*$", re.I), "prohibido": re.compile(r"^\s*[=#\-\s]*PROHIBIDO\b.*$", re.I),
+         "historia": re.compile(r"^\s*[=#\-\s]*LA HISTORIA\b.*$", re.I)}
+
+
+def split_parts(text):
+    """Separa un texto con cabeceras «REGLAS», «PROHIBIDO» y «LA HISTORIA» en sus tres partes."""
+    out, cur = {"reglas": [], "prohibido": [], "historia": []}, None
+    for line in text.splitlines():
+        k = next((k for k, rx in HEADS.items() if rx.match(line)), None)
+        if k:
+            cur = k
+        elif cur:
+            out[cur].append(line)
+    return {k: "\n".join(v).strip() for k, v in out.items()}
+
+
 def day_block(guide, dia):
     _, days = split_days(guide)
     return next((d["texto"] for d in days if d["dia"] == dia), None)

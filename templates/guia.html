@@ -12,6 +12,14 @@
 <div class="row"><button class="btn" type="submit">🔧 Corregir guía</button><button class="btn sec" type="submit" name="accion" value="guardar">💾 Guardar sin corregir</button></div></form>
 {% set done = rows|selectattr('has')|list %}
 {% if done %}<div class="card"><h2>Series con guía</h2><div class="row">{% for r in done %}<a class="btn sm {{ '' if serie and serie.id==r.id else 'sec' }}" href="{{ url_for('guia_page', serie=r.id) }}">✓ {{ r.name }}</a>{% endfor %}</div></div>{% endif %}
+{% if serie %}<div class="card"><h2>Partes de la serie · {{ serie.name }}</h2>
+<p class="sub">Cada parte se consulta por separado al generar y al auditar: <b>episodios</b> (la guía de días), <b>reglas</b>, <b>prohibido</b> y <b>la historia</b> (de qué va y su ritmo). Pega las tres con cabeceras REGLAS / PROHIBIDO / LA HISTORIA o escríbelas abajo.</p>
+<form method="post" action="{{ url_for('guia_partes', sid=serie.id) }}">
+<label class="sub">Pegar todo junto (opcional)</label><textarea name="todo" rows="4" placeholder="REGLAS&#10;…&#10;PROHIBIDO&#10;…&#10;LA HISTORIA&#10;…"></textarea>
+<label class="sub">📏 Reglas {{ '✓' if serie.guide_rules else '(usa las de la guía)' }}</label><textarea name="reglas" rows="6">{{ serie.guide_rules }}</textarea>
+<label class="sub">⛔ Prohibido {{ '✓' if serie.guide_forbidden else '(vacío)' }}</label><textarea name="prohibido" rows="6">{{ serie.guide_forbidden }}</textarea>
+<label class="sub">📖 La historia {{ '✓' if serie.guide_story else '(vacía)' }}</label><textarea name="historia" rows="6">{{ serie.guide_story }}</textarea>
+<button class="btn" type="submit">💾 Guardar partes</button></form></div>{% endif %}
 {% if serie and serie.guide %}{% set rv = serie.guide_review or {} %}
 <div class="card"><h2>{{ serie.name }} <span class="sub">· {{ ndays }} días · corregida {{ serie.guide_at|local }}</span></h2>
 {% if rv.fallidos %}<span class="hd bad">No se pudieron corregir</span><ul class="pts bad">{% for f in rv.fallidos %}<li>{{ f }}</li>{% endfor %}<li>Toca «Volver a corregir»: solo repite esos días.</li></ul>{% endif %}

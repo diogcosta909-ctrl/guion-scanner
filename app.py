@@ -729,8 +729,10 @@ def generar():
         threading.Thread(target=_generar_bg, args=(gid, sid, idea, n, st, request.form.get("dia", type=int)), daemon=True).start()
         return redirect(url_for("generacion", gid=gid))
     guides = {}
-    for r in db.query("SELECT id, name, guide, guide_review, guide_at FROM series WHERE guide <> ''"):
+    for r in db.query("SELECT id, name, guide, guide_review, guide_at, guide_rules FROM series WHERE guide <> ''"):
         rules, days = guia.parse(r["guide"])
+        if (r["guide_rules"] or "").strip():
+            rules = [l.strip() for l in r["guide_rules"].splitlines() if l.strip()]
         est = {d["dia"]: d.get("estado") for d in ((r["guide_review"] or {}).get("dias") or [])}
         for d in days:
             d["estado"] = est.get(d["dia"])
@@ -830,7 +832,7 @@ def guia_page():
     sid = request.args.get("serie", type=int)
     names = db.query("SELECT id, name, (guide <> '') AS has FROM series ORDER BY name")
     cur = next((r for r in names if r["id"] == sid), None)
-    serie = db.query("SELECT id, name, guide, guide_orig, guide_review, guide_at FROM series WHERE id = %s", (sid,), one=True) if cur else None
+    serie = db.query("SELECT id, name, guide, guide_orig, guide_review, guide_at, guide_rules, guide_forbidden, guide_story FROM series WHERE id = %s", (sid,), one=True) if cur else None
     days = guia.split_days(serie["guide"])[1] if serie and serie["guide"] else []
     job = guia.status()
     return render_template("guia.html", names=[r["name"] for r in names], rows=names, serie=serie, ndays=len(days),
@@ -852,6 +854,17 @@ def guia_recorregir(sid):
         flash("Esa serie no tiene guía guardada.")
     elif not guia.start(sid, row["guide"], request.form.get("publicados", type=int) or (row["guide_review"] or {}).get("publicados", 0)):
         flash("Ya hay una guía corrigiéndose; espera a que termine.")
+    return redirect(url_for("guia_page", serie=sid))
+
+
+@app.post("/guia/<int:sid>/partes")
+def guia_partes(sid):
+    f = request.form
+    todo = guia.split_parts(f.get("todo", "")) if f.get("todo", "").strip() else {}
+    vals = {k: (todo.get(k) or f.get(k, "")).strip() for k in ("reglas", "prohibido", "historia")}
+    db.query("UPDATE series SET guide_rules = %s, guide_forbidden = %s, guide_story = %s WHERE id = %s",
+             (vals["reglas"], vals["prohibido"], vals["historia"], sid))
+    flash("Partes guardadas: " + ", ".join(k for k, v in vals.items() if v) + ".")
     return redirect(url_for("guia_page", serie=sid))
 
 

@@ -63,7 +63,8 @@ def build_prompt(series_id, idea, n, st, dia=None):
     guide_mode = False
     lo, hi = st["duration_min"], st["duration_max"]
     gtxt = (serie_g := db.query("SELECT guide FROM series WHERE id = %s", (series_id,), one=True)["guide"]).strip()
-    grules = guia.split_days(gtxt)[0] if gtxt else ""
+    gp = guia.parts(series_id) if gtxt else {"reglas": "", "prohibido": "", "historia": ""}
+    grules = gp["reglas"]
     if grules:
         m = re.search(r"dura[^\n]*?(\d{2})\s*(?:a|–|-)\s*(\d{2})\s*s\b", grules)
         if m and max(lo, int(m.group(1))) <= min(hi, int(m.group(2))):
@@ -92,6 +93,10 @@ def build_prompt(series_id, idea, n, st, dia=None):
         parts.append("EJEMPLO DE FORMATO:\n" + sample["script"])
     if grules:
         parts.append("REGLAS FIJAS DE LA GUÍA DE ESTA SERIE (mandan sobre el checklist general si chocan; el esqueleto de líneas, quién habla en cada una y el ritmo son obligatorios):\n" + grules)
+    if gp["historia"]:
+        parts.append("LA HISTORIA DE LA SERIE (de qué va, su arco y su ritmo; cada episodio tiene que encajar en el punto del arco que le toca):\n" + gp["historia"])
+    if gp["prohibido"]:
+        parts.append("PROHIBIDO (ni una sola vez, ni insinuado, ni dicho de otra manera):\n" + gp["prohibido"])
     if dia and gtxt:
         ctxg = guia.day_context(gtxt, dia)
         if ctxg:
@@ -159,14 +164,13 @@ Responde SOLO con un JSON: {"title":"...","script":"L01 ...","closing":["etiquet
 GUIDE_REVIEW = """
 MODO GUÍA (manda sobre la regla 6): el día está decidido por la guía que recibes en «guia». NO cambies la historia ni el dilema ni inventes hechos nuevos: arregla solo las violaciones y el checklist, con los mismos personajes. Las etiquetas de cierre deben ser exactamente las opciones del dilema de la guía. No reveles nada de los días siguientes."""
 
-AUDIT_SYSTEM = """Eres el auditor de continuidad de una serie cerrada de vídeos. Recibes el guion de UN día, la guía de ese día, las reglas fijas, los días anteriores y los siguientes.
-Devuelve SOLO un JSON {"violaciones":["..."]} con lo que está MAL (lista vacía si todo está bien). Busca únicamente:
-1) contradice la historia, el lugar, el truco, lo que se escribe o los personajes de ese día en la guía;
-2) incumple una regla fija (edad de Mateo, quién narra y quién habla, fotograma 0, problema dicho antes del segundo 2, grito de revelación entre el 55 y el 62 % del vídeo);
-3) REVELA o adelanta algo de los días siguientes (contenido o destinatario de la carta, si papá vendrá, quién pone la estrella…);
-4) INVENTA hechos importantes que no están en la guía o contradice los días anteriores (motivos, secretos, promesas, emociones nuevas grandes);
-5) resuelve lo que la guía deja abierto.
-No juzgues estilo ni duración. Cada violación, una frase concreta con la línea (L..). No inventes violaciones: si dudas, no la pongas."""
+_AUD_END = ' Devuelve SOLO un JSON {"violaciones":["..."]}: lista vacía si todo está bien; cada violación, una frase concreta con la línea (L..). No juzgues estilo ni duración y no inventes violaciones: si dudas, no la pongas.'
+AUDITS = {
+    "Episodio": "Eres el auditor del EPISODIO. Recibes el guion de un día y la ficha de ese día en la guía. Comprueba SOLO que el guion cuenta ESA historia: mismo lugar, mismo truco, lo que escribe Mateo, los mismos personajes y la misma situación, y que no resuelve lo que la ficha deja abierto." + _AUD_END,
+    "Regla": "Eres el auditor de REGLAS. Recibes el guion y las reglas fijas de la serie. Comprueba SOLO que el guion cumple cada regla aplicable (esqueleto y quién habla en cada línea, fotograma 0, problema dicho antes del segundo 2, grito de revelación entre el 55 y el 62 % del vídeo, edad y papel de cada personaje, quién narra)." + _AUD_END,
+    "Prohibido": "Eres el auditor de PROHIBIDO. Recibes el guion, la lista de lo prohibido y los días siguientes. Comprueba SOLO que el guion no hace, dice ni insinúa nada de la lista, y que no REVELA ni adelanta nada de los días siguientes." + _AUD_END,
+    "Historia": "Eres el auditor de HISTORIA. Recibes el guion, de qué va la serie y su arco, los días anteriores y los siguientes. Comprueba SOLO que el guion encaja en el punto del arco que le toca, que es coherente con los días anteriores y que no INVENTA hechos importantes (secretos, motivos, promesas, emociones nuevas grandes) que no estén en la guía." + _AUD_END,
+}
 
 
 def _norm(s):
@@ -181,11 +185,13 @@ def _guide_ctx(series_id, dia):
     if not g:
         return None
     pre, days = guia.split_days(g)
+    gp = guia.parts(series_id)
     cur = next((d for d in days if d["dia"] == dia), None)
     if not cur:
         return None
     parsed = next((p for p in guia.parse(g)[1] if p["dia"] == dia), {"campos": []})
-    return {"dia": dia, "texto": cur["texto"], "campos": {k.strip().lower(): v for k, v in parsed["campos"]}, "reglas": pre,
+    return {"dia": dia, "texto": cur["texto"], "campos": {k.strip().lower(): v for k, v in parsed["campos"]}, "reglas": gp["reglas"],
+            "prohibido": gp["prohibido"], "historia": gp["historia"],
             "previos": [d["texto"][:1200] for d in days if dia - 2 <= d["dia"] < dia],
             "siguientes": [d["texto"][:700] for d in days if dia < d["dia"] <= dia + 3]}
 
@@ -220,11 +226,29 @@ def _code_issues(v, gc):
     return issues
 
 
+def _audit_one(kind, v, gc):
+    base = {"guion": v["script"], "cierre": v.get("closing")}
+    ctx = {"Episodio": {"ficha_del_dia": gc["texto"]},
+           "Regla": {"reglas_fijas": gc["reglas"][:7000]},
+           "Prohibido": {"lo_prohibido": gc["prohibido"], "dias_siguientes": gc["siguientes"]},
+           "Historia": {"de_que_va_la_serie": gc["historia"], "dias_anteriores": gc["previos"], "dias_siguientes": gc["siguientes"],
+                        "ficha_del_dia": gc["texto"]}}[kind]
+    res = analyzer._ask(AUDITS[kind], json.dumps({**base, **ctx}, ensure_ascii=False), max_tokens=1200, model=GEN_MODEL, extra=guia.NO_THINK)
+    return [f"{kind}: {str(x)[:220]}" for x in (res.get("violaciones") or []) if str(x).strip()][:4]
+
+
 def _audit(v, gc):
-    payload = {"guion": v["script"], "cierre": v.get("closing"), "guia_del_dia": gc["texto"], "reglas_fijas": gc["reglas"][:6000],
-               "dias_anteriores": gc["previos"], "dias_siguientes": gc["siguientes"]}
-    res = analyzer._ask(AUDIT_SYSTEM, json.dumps(payload, ensure_ascii=False), max_tokens=1500, model=GEN_MODEL, extra=guia.NO_THINK)
-    return [str(x)[:220] for x in (res.get("violaciones") or []) if str(x).strip()][:6]
+    """Consulta cada parte de la serie por separado (una llamada corta por parte, en paralelo)."""
+    kinds = [k for k in AUDITS if k == "Episodio" or (k == "Regla" and gc["reglas"]) or (k == "Prohibido" and gc["prohibido"]) or (k == "Historia" and gc["historia"])]
+    out, errs = [], []
+    with ThreadPoolExecutor(max_workers=len(kinds)) as pool:
+        futs = {k: pool.submit(_audit_one, k, v, gc) for k in kinds}
+    for k, f in futs.items():
+        try:
+            out += f.result()
+        except Exception as exc:
+            errs.append(f"{k}: {str(exc)[:60]}")
+    return out, errs
 
 
 def _score(v, st, gc):
@@ -232,10 +256,10 @@ def _score(v, st, gc):
     sc = score_variant(v["script"], st)
     if gc:
         issues = _code_issues(v, gc)
-        try:
-            issues += _audit(v, gc)
-        except Exception as exc:
-            sc["note"] = f"No se pudo auditar contra la guía: {str(exc)[:80]}"
+        found, errs = _audit(v, gc)
+        issues += found
+        if errs:
+            sc["note"] = "No se pudo auditar: " + "; ".join(errs)[:160]
         sc["checks"] += [{"label": "🗺 " + i, "ok": False, "value": "incumple"} for i in issues] or [{"label": "🗺 Cumple la guía del día", "ok": True, "value": ""}]
         sc["score"] = round(100 * sum(c["ok"] for c in sc["checks"]) / len(sc["checks"]))
     return sc

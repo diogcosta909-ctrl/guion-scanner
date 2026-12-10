@@ -53,8 +53,9 @@ def build_prompt(series_id, idea, n, st, dia=None):
                      "\n".join(f"+ {x['punto']}" for x in acc.get("fortalezas", [])[:4]) + "\n" +
                      "\n".join(f"- {x['punto']}" for x in acc.get("debilidades", [])[:4]) +
                      (f"\nRetención: {acc['retencion']}" if acc.get("retencion") else ""))
-    parts.append(f"OBJETIVO: entre {lo} y {hi} s de vídeo (unas {int(lo * 2.3)}-{int(hi * 2.5)} palabras sumando todas las "
-                 f"líneas L), giro emocional antes del segundo {st['reveal_max_s']}, lección de {st['lesson_max_s']} s como máximo, "
+    wps = analyzer.WPS_DEFAULT
+    parts.append(f"OBJETIVO: el vídeo debe durar MÍNIMO {lo} s y MÁXIMO {hi} s, sin excepciones (se calcula a {wps} palabras por segundo: "
+                 f"suma de TODAS las líneas L entre {int(lo * wps + .999)} y {int(hi * wps)} palabras; cuéntalas antes de responder), giro emocional antes del segundo {st['reveal_max_s']}, lección de {st['lesson_max_s']} s como máximo, "
                  "cierre con dilema sin respuesta correcta.")
     if data:
         parts.append("EPISODIOS ANTERIORES (no repitas ideas, escenas ni frases):\n" +
@@ -92,7 +93,7 @@ def score_variant(script, st):
     feats = analyzer.build_features(lines, None, ai)
     t, a = feats.get("timing") or {}, feats.get("ai") or {}
     checks = [{"label": f"Duración estimada {st['duration_min']}-{st['duration_max']} s",
-               "ok": st["duration_min"] - 3 <= feats["duration_s"] <= st["duration_max"] + 3,
+               "ok": st["duration_min"] <= feats["duration_s"] <= st["duration_max"],
                "value": f"{feats['duration_s']:.0f} s"}]
     if ai:
         checks += [
@@ -115,7 +116,7 @@ REPAIR_ROUNDS = int(os.environ.get("GEN_REPAIR_ROUNDS", "3"))
 BUDGET_S = int(os.environ.get("GEN_BUDGET_S", "170"))
 
 REVIEW_SYSTEM = """Eres el editor de guiones de una serie de vídeos cortos virales de TikTok. Recibes un guion, los puntos del checklist que NO cumple (con su valor actual y el objetivo) y los conflictos de las otras variantes. Reescribe el guion para que cumpla TODO el checklist y quede sólido, cambiando lo mínimo: mismos personajes, voz y conflicto central.
-Reglas de edición: 1) giro emocional antes del segundo indicado: quita o junta las líneas previas, nada de preámbulo; 2) lección corta, sin repetir la misma idea en varias líneas; 3) cero relleno: cada línea avanza la lección o la tensión; 4) el dilema final no debe estar resuelto por la lección: las dos etiquetas son opciones defendibles, sin respuesta correcta; 5) gancho en la primera línea que duela o abra un misterio que el final resuelve; 6) el conflicto central debe ser distinto al de las otras variantes. Mantén el formato «L01 Personaje: texto» con numeración continua.
+Reglas de edición: 0) la duración es OBLIGATORIA: mínimo y máximo exactos indicados en «objetivo»; cuenta las palabras de todas las líneas y ajusta hasta quedar dentro (si falta, añade tensión útil, no relleno; si sobra, recorta); 1) giro emocional antes del segundo indicado: quita o junta las líneas previas, nada de preámbulo; 2) lección corta, sin repetir la misma idea en varias líneas; 3) cero relleno: cada línea avanza la lección o la tensión; 4) el dilema final no debe estar resuelto por la lección: las dos etiquetas son opciones defendibles, sin respuesta correcta; 5) gancho en la primera línea que duela o abra un misterio que el final resuelve; 6) el conflicto central debe ser distinto al de las otras variantes. Mantén el formato «L01 Personaje: texto» con numeración continua.
 Responde SOLO con un JSON: {"title":"...","script":"L01 ...","closing":["etiqueta 1","etiqueta 2"],"cambios":["qué cambiaste y por qué, breve"],"problemas_restantes":["lo que aún no puedes resolver sin cambiar la historia, o []"]}"""
 
 
@@ -137,7 +138,8 @@ def _review(v, sc, others, st, repeated):
     t = f.get("timing") or {}
     payload = {"titulo": v["title"], "guion": v["script"], "cierre": v.get("closing"),
                "checklist_que_falla": _failing(sc) or "ninguno (haz solo la revisión de relleno, dilema y gancho)",
-               "objetivo": {"duracion_s": [st["duration_min"], st["duration_max"]], "giro_antes_del_s": st["reveal_max_s"], "leccion_max_s": st["lesson_max_s"]},
+               "objetivo": {"duracion_s": [st["duration_min"], st["duration_max"]], "palabras_totales_objetivo": [int(st["duration_min"] * analyzer.WPS_DEFAULT + .999), int(st["duration_max"] * analyzer.WPS_DEFAULT)],
+                            "palabras_actuales": f.get("n_words"), "giro_antes_del_s": st["reveal_max_s"], "leccion_max_s": st["lesson_max_s"]},
                "situacion_actual": {"duracion_s": f.get("duration_s"), "giro_en_s": t.get("reveal_t"), "linea_del_giro": ai.get("reveal_line"),
                                     "leccion_s": t.get("lesson_s"), "lineas_leccion": ai.get("lesson_lines"), "linea_dilema": ai.get("dilema_line")},
                "conflictos_de_otras_variantes": others,

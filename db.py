@@ -71,6 +71,17 @@ CREATE TABLE IF NOT EXISTS generations (
   variants JSONB NOT NULL,
   created_at TIMESTAMPTZ DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS script_edits (
+  id SERIAL PRIMARY KEY,
+  series_id INT REFERENCES series(id) ON DELETE CASCADE,
+  generation_id INT,
+  dia INT,
+  original TEXT NOT NULL,
+  final TEXT NOT NULL,
+  changes JSONB NOT NULL DEFAULT '[]',
+  lessons JSONB NOT NULL DEFAULT '[]',
+  created_at TIMESTAMPTZ DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value JSONB NOT NULL

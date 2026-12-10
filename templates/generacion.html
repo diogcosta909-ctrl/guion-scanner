@@ -10,4 +10,9 @@
 {% if v.note %}<div class="sub">{{ v.note }}</div>{% endif %}
 <pre id="v{{ loop.index }}">{{ v.text }}</pre>
 <div class="row" style="margin-top:10px"><button class="btn sm" data-copy="v{{ loop.index }}">Copiar</button>
-<form method="post" action="{{ url_for('generacion_guardar', gid=g.id, idx=loop.index0) }}"><button class="btn sec sm">Guardar como episodio</button></form></div></div>{% endfor %}{% endblock %}
+<form method="post" action="{{ url_for('generacion_guardar', gid=g.id, idx=loop.index0) }}"><button class="btn sec sm">Guardar como episodio</button></form></div>
+<details style="margin-top:10px"><summary><b>✍️ Guion personalizado</b> <span class="sub">· pega tu versión final</span></summary>
+<form method="post" action="{{ url_for('generacion_final', gid=g.id, idx=loop.index0) }}" data-busy="Guardando y aprendiendo de tus cambios…">
+<textarea name="final" style="min-height:260px;font-family:inherit" required>{{ v.text }}</textarea>
+<p class="sub">Edítalo aquí o pega el que vas a grabar. El scanner lo guarda como episodio, compara línea a línea con lo que generó y aprende de lo que cambiaste para los próximos guiones.</p>
+<button class="btn sm" type="submit">💾 Guardar mi versión y aprender</button></form></details></div>{% endfor %}{% endblock %}

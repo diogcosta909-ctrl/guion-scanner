@@ -782,6 +782,27 @@ def generacion(gid):
     return render_template("generacion.html", g=g)
 
 
+@app.post("/generar/<int:gid>/<int:idx>/final")
+def generacion_final(gid, idx):
+    g = db.query("SELECT series_id, idea, variants FROM generations WHERE id = %s", (gid,), one=True)
+    if not g or idx >= len(g["variants"]) or not g["series_id"]:
+        return "No existe esa variante", 404
+    final = request.form.get("final", "").strip()
+    v = g["variants"][idx]
+    body = re.split(r"\n\s*CIERRE\b", final)[0].strip()
+    if not analyzer.parse_script(body):
+        flash("Pega el guion con sus líneas L01, L02…")
+        return redirect(url_for("generacion", gid=gid))
+    m = re.match(r"\[Episodio (\d+)\]", g["idea"] or "")
+    changes, lessons = generator.save_edit(g["series_id"], gid, int(m.group(1)) if m else None, generator.assemble(v), final)
+    sc = generator.score_variant(body, db.get_settings())
+    pred = {"score": sc.get("score"), "model": v.get("pred") or {}}
+    row = db.query("INSERT INTO episodes(series_id, title, script, features, pred) VALUES (%s, %s, %s, %s, %s) RETURNING id",
+                   (g["series_id"], v["title"], body, db.json_(sc.get("features") or {}), db.json_(pred)), one=True)
+    flash(f"Guion personalizado guardado: {len(changes)} cambios detectados" + (". Aprendido: " + " · ".join(lessons) if lessons else "."))
+    return redirect(url_for("episodio", eid=row["id"]))
+
+
 @app.post("/generar/<int:gid>/<int:idx>/guardar")
 def generacion_guardar(gid, idx):
     g = db.query("SELECT series_id, variants FROM generations WHERE id = %s", (gid,), one=True)

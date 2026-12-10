@@ -1,5 +1,6 @@
 import json
 import os
+import difflib
 import re
 import time
 import unicodedata
@@ -75,6 +76,7 @@ def build_prompt(series_id, idea, n, st, dia=None):
         "CHECKLIST:\n" + "\n".join(f"- {l}" for l in str(st["checklist"]).splitlines() if l.strip()),
     ]
     parts.extend(knowledge_parts())
+    parts.extend(edit_parts(series_id))
     wps = analyzer.WPS_DEFAULT
     parts.append(f"OBJETIVO: el vídeo debe durar MÍNIMO {lo} s y MÁXIMO {hi} s, sin excepciones (se calcula a {wps} palabras por segundo: "
                  f"suma de TODAS las líneas L entre {int(lo * wps + .999)} y {int(hi * wps)} palabras; cuéntalas antes de responder), giro emocional antes del segundo {st['reveal_max_s']}, lección de {st['lesson_max_s']} s como máximo, "
@@ -283,6 +285,60 @@ def _winners(series_id, dia):
         out += (f"\nEN EL DÍA {dia - 1} GANÓ «{last}»: este episodio arranca por ESA rama del campo «Engancha con el día siguiente» del día anterior; "
                 "la otra rama no ocurrió y no se menciona.")
     return out
+
+
+EDIT_SYSTEM = """Un creador de vídeos cortos ha retocado a mano un guion que le escribió la IA. Recibes las líneas que cambió (antes → después).
+Saca de 1 a 4 lecciones sobre SU GUSTO que sirvan para escribir mejor los próximos guiones (qué quita, qué añade, cómo prefiere las frases, el dilema, el ritmo).
+Cada lección: una frase accionable y general, no una descripción del cambio concreto. Si los cambios son triviales, devuelve lista vacía.
+Responde SOLO con un JSON {"lecciones":["..."]}"""
+
+
+def _lines(script):
+    return [re.sub(r"\s+", " ", l).strip() for l in str(script).splitlines() if l.strip()]
+
+
+def diff_changes(original, final):
+    """Líneas que el creador cambió: [{antes, despues}] (antes vacío = añadida; después vacío = quitada)."""
+    a, b = _lines(original), _lines(final)
+    out = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag != "equal":
+            out.append({"antes": "\n".join(a[i1:i2]), "despues": "\n".join(b[j1:j2])})
+    return out[:30]
+
+
+def save_edit(series_id, generation_id, dia, original, final):
+    changes = diff_changes(original, final)
+    lessons = []
+    if changes:
+        try:
+            res = analyzer._ask(EDIT_SYSTEM, json.dumps({"cambios": changes}, ensure_ascii=False), max_tokens=900, model=GEN_MODEL, extra=guia.NO_THINK)
+            lessons = [str(x)[:240] for x in (res.get("lecciones") or []) if str(x).strip()][:4]
+        except Exception:
+            lessons = []
+    db.query("INSERT INTO script_edits(series_id, generation_id, dia, original, final, changes, lessons) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+             (series_id, generation_id, dia, original, final, db.json_(changes), db.json_(lessons)))
+    return changes, lessons
+
+
+def edit_parts(series_id):
+    """Lo aprendido de los guiones que el creador retocó (lecciones + últimos cambios literales)."""
+    rows = db.query("""SELECT dia, changes, lessons FROM script_edits WHERE jsonb_array_length(changes) > 0
+                       ORDER BY (series_id = %s) DESC, created_at DESC LIMIT 8""", (series_id,))
+    if not rows:
+        return []
+    lessons = []
+    for r_ in rows:
+        for l in r_["lessons"] or []:
+            if l not in lessons:
+                lessons.append(l)
+    out = "CÓMO RETOCA EL CREADOR LOS GUIONES QUE LE DAS (escribe ya así para que no tenga que cambiarlos):\n"
+    out += "\n".join(f"- {l}" for l in lessons[:12])
+    ex = [c for r_ in rows[:3] for c in (r_["changes"] or [])][:8]
+    if ex:
+        out += "\nÚLTIMOS CAMBIOS LITERALES (antes → después):\n" + "\n".join(
+            f"· {c['antes'] or '(nada)'}\n  → {c['despues'] or '(la quitó)'}" for c in ex)
+    return [out]
 
 
 def _words(script):

@@ -173,8 +173,11 @@ def _rebuild(series_id, desde):
                 "arco": [{"dia": d["dia"], "ficha_actual": d["texto"][:1500]} for d in days],
                 "guiones_ya_publicados_NO_contradecir": [{"titulo": p["title"], "guion": p["script"][:2500]} for p in pub[-3:]],
                 "lo_que_dicen_los_datos": extra,
-                "encargo": "Reescribe las fichas pedidas manteniendo la misma historia, los mismos hechos clave y el mismo final de serie, "
-                           "pero reorganizadas con el patrón de novela viral (acción en el segundo 0, lo que está en juego en L01-L02, 3-4 escenarios, premio a mitad, segundo misterio y corte en seco)."}
+                "encargo": "Reescribe las fichas pedidas con el patrón de novela viral. Conserva la historia de la serie, su final y SOLO los hechos que las partes "
+                           "siguientes necesitan; todo lo demás puedes cambiarlo: empieza EN MITAD DE LA ACCIÓN (el momento más fuerte de la parte va en el segundo 0), "
+                           "cuenta lo anterior en un flash de 8-10 s como mucho, elimina cualquier escena de preparación y pon lo que está en juego con un plazo o una "
+                           "prohibición concreta en L01-L02. No te limites a repartir la escena antigua en «escenarios»: si la acción principal llegaba después del "
+                           "segundo 15, la ficha está mal y hay que reordenarla."}
         new = {}
         for i in range(0, len(todo), BATCH):
             chunk = todo[i:i + BATCH]

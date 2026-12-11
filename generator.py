@@ -31,10 +31,10 @@ def _fmt_metrics(m):
     return ", ".join(parts) or "sin analíticas"
 
 
-HOOK_RULE = ("GANCHO (lo más importante del vídeo; manda sobre cualquier lección de estilo y sobre el orden de la guía): "
-             "L01 la dice la narradora y es EL GOLPE: el problema que duele, dicho de forma que lo entienda alguien que no conoce la serie, en 14 palabras como máximo (unos 2-3 s). "
-             "Nunca abras con un grito o un diálogo sin contexto, ni describiendo el lugar. Si hay «palabra para compartir», va justo después (L02) o dentro de L01. "
-             "Copia la estructura de los ganchos reales que mejor retuvieron (abajo), no su contenido.")
+HOOK_RULE = ("GANCHO (lo más importante del vídeo): el segundo 0 arranca DENTRO de una situación física con urgencia (algo se cae, se moja, se acaba, "
+             "alguien frena, alguien está a punto de ver algo), en una frase corta de 12 palabras como máximo, y L02 dice qué está en juego. "
+             "Puede abrir Mateo o la narradora: copia cómo abren los ganchos reales que mejor retuvieron (abajo), no su contenido. Nunca abras describiendo el lugar. "
+             "Después del gancho, diálogo rápido en ping-pong entre los personajes: la narradora no pasa del 40 % de las líneas ni encadena dos líneas largas.")
 
 
 def hook_bank():
@@ -216,9 +216,11 @@ def score_variant(script, st):
         has_narr = any(re.match(r"^L\d+\s+Narrador", l) for l in raw)
         if m1:
             nw = len(m1.group(2).split())
-            ok = nw <= 16 and (not has_narr or m1.group(1).strip().lower().startswith("narrador"))
-            checks.insert(1, {"label": "Gancho en L01: el golpe en voz de la narradora, 16 palabras máx.", "ok": ok,
+            checks.insert(1, {"label": "Gancho en L01: frase corta (14 palabras máx.)", "ok": nw <= 14,
                               "value": f"{m1.group(1).strip()}, {nw} palabras"})
+            if has_narr:
+                share = sum(1 for l in raw if re.match(r"^L\d+\s+Narrador", l)) / len(raw)
+                checks.insert(2, {"label": "Diálogo: la narradora no pasa del 45 % de las líneas", "ok": share <= 0.45, "value": f"{share * 100:.0f} %"})
     cierre = st.get("cierre") or "dilema"
     if cierre != "dilema":
         checks = [c for c in checks if c["label"] != "Cierra con dilema"]
@@ -246,7 +248,7 @@ REPAIR_ROUNDS = int(os.environ.get("GEN_REPAIR_ROUNDS", "3"))
 BUDGET_S = int(os.environ.get("GEN_BUDGET_S", "300"))
 
 REVIEW_SYSTEM = """Eres el editor de guiones de una serie de vídeos cortos virales de TikTok. Recibes un guion, los puntos del checklist que NO cumple (con su valor actual y el objetivo) y los conflictos de las otras variantes. Reescribe el guion para que cumpla TODO el checklist y quede sólido, cambiando lo mínimo: mismos personajes, voz y conflicto central.
-Reglas de edición: 0) la duración es OBLIGATORIA: mínimo y máximo exactos indicados en «objetivo»; cuenta las palabras de todas las líneas y ajusta hasta quedar dentro (si falta, añade tensión útil, no relleno; si sobra, recorta); 1) giro emocional antes del segundo indicado: quita o junta las líneas previas, nada de preámbulo; 2) lección corta, sin repetir la misma idea en varias líneas; 3) cero relleno: cada línea avanza la lección o la tensión; 4) el dilema final no debe estar resuelto por la lección: las dos etiquetas son opciones defendibles, sin respuesta correcta; 5) GANCHO: L01 la dice la narradora y es el golpe (el problema que duele, entendible sin conocer la serie, máximo 14 palabras); nunca abras con un grito o diálogo sin contexto ni describiendo el lugar; la palabra para compartir va justo después; 6) el conflicto central debe ser distinto al de las otras variantes. Mantén el formato «L01 Personaje: texto» con numeración continua.
+Reglas de edición: 0) la duración es OBLIGATORIA: mínimo y máximo exactos indicados en «objetivo»; cuenta las palabras de todas las líneas y ajusta hasta quedar dentro (si falta, añade tensión útil, no relleno; si sobra, recorta); 1) giro emocional antes del segundo indicado: quita o junta las líneas previas, nada de preámbulo; 2) lección corta, sin repetir la misma idea en varias líneas; 3) cero relleno: cada línea avanza la lección o la tensión; 4) el dilema final no debe estar resuelto por la lección: las dos etiquetas son opciones defendibles, sin respuesta correcta; 5) GANCHO: L01 arranca dentro de una situación física con urgencia, en 12 palabras como máximo (puede decirla Mateo o la narradora), y L02 dice qué está en juego; nunca abras describiendo el lugar; después, diálogo rápido en ping-pong y la narradora por debajo del 40 % de las líneas; 6) el conflicto central debe ser distinto al de las otras variantes. Mantén el formato «L01 Personaje: texto» con numeración continua.
 Responde SOLO con un JSON: {"title":"...","script":"L01 ...","closing":["etiqueta 1","etiqueta 2"],"cambios":["qué cambiaste y por qué, breve"],"problemas_restantes":["lo que aún no puedes resolver sin cambiar la historia, o []"]}"""
 
 

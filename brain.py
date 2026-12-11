@@ -331,15 +331,14 @@ def recipe(series_id=None):
             rows.append(r)
     own = [r for r in rows if series_id is not None and r["series_id"] == series_id]
     todos = rows
-    if len(own) >= 3:      # con datos propios suficientes, la serie aprende de sí misma (menos el gancho)
-        rows = own
+    # la fórmula se busca en TODOS los vídeos, sean de la serie que sean
     if len(todos) < 2:
         return {"n": len(todos), "segments": []}
     names = {x["id"]: x["name"] for x in db.query("SELECT id, name FROM series")}
     segs = []
     for key, label, a, b in SEGMENTS:
         scored = []
-        for r in (todos if a == 0 else rows):      # el gancho aprende de TODOS los vídeos; el resto, de la serie
+        for r in todos:
             dur = r.get("ep_duration") or (r.get("features") or {}).get("duration_s")
             ra, rb = (100.0 if a == 0 else _ret(r["retention"], a)), _ret(r["retention"], (dur - 1) if b is None else b)
             if not ra or rb is None or not _medido(r["retention"], a) or not _medido(r["retention"], (dur - 1) if b is None else b):

@@ -31,12 +31,6 @@ def _fmt_metrics(m):
     return ", ".join(parts) or "sin analíticas"
 
 
-HOOK_RULE = ("GANCHO (lo más importante del vídeo): el segundo 0 arranca DENTRO de una situación física con urgencia (algo se cae, se moja, se acaba, "
-             "alguien frena, alguien está a punto de ver algo), en una frase corta de 12 palabras como máximo, y L02 dice qué está en juego. "
-             "Puede abrir Mateo o la narradora: copia cómo abren los ganchos reales que mejor retuvieron (abajo), no su contenido. Nunca abras describiendo el lugar. "
-             "Después del gancho, diálogo rápido en ping-pong entre los personajes: la narradora no pasa del 40 % de las líneas ni encadena dos líneas largas.")
-
-
 def hook_bank():
     """Primeras líneas de los vídeos publicados, ordenadas por la retención real a los 5 s (o por vistas si no hay curva)."""
     items = []
@@ -122,7 +116,10 @@ def build_prompt(series_id, idea, n, st, dia=None):
     ]
     parts.extend(knowledge_parts())
     parts.extend(edit_parts(series_id))
-    parts.append(HOOK_RULE)
+    try:
+        parts.extend(brain.recipe_parts(series_id))
+    except Exception:
+        pass
     parts.extend(hook_bank())
     for fn in (brain.autopsy_parts, brain.piece_bank, brain.frame_parts, lambda: brain.fatigue_parts(series_id)):
         try:
@@ -157,8 +154,6 @@ def build_prompt(series_id, idea, n, st, dia=None):
         ctxg = guia.day_context(gtxt, dia)
         if ctxg:
             guide_mode = True
-            if "corte en seco" in _norm(ctxg.split("Dilema:")[1][:80] if "Dilema:" in ctxg else ""):
-                parts.append(creator_patron())
             parts.append(f"En el campo title usa «{ctxg.split()[0]} {dia} · título», sin «de N».")
             parts.append(f"GUÍA DE LA SERIE (ya corregida). El día {dia} está YA DECIDIDO y es LEY: misma historia, mismo lugar, mismo truco, mismas palabras escritas, "
                          "mismos personajes y exactamente el mismo dilema (las dos opciones del cierre = las de la guía). Solo eliges CÓMO se cuenta: gancho, orden, gags y frases. "
@@ -210,17 +205,6 @@ def score_variant(script, st):
              "ok": t.get("lesson_s") is None or t["lesson_s"] <= st["lesson_max_s"],
              "value": "—" if t.get("lesson_s") is None else f"{t['lesson_s']:.0f} s"},
         ]
-    if lines:
-        raw = [l.strip() for l in str(script).splitlines() if l.strip()]
-        m1 = re.match(r"^L\d+\s+([^:]{1,40}):\s*(.*)$", raw[0]) if raw else None
-        has_narr = any(re.match(r"^L\d+\s+Narrador", l) for l in raw)
-        if m1:
-            nw = len(m1.group(2).split())
-            checks.insert(1, {"label": "Gancho en L01: frase corta (14 palabras máx.)", "ok": nw <= 14,
-                              "value": f"{m1.group(1).strip()}, {nw} palabras"})
-            if has_narr:
-                share = sum(1 for l in raw if re.match(r"^L\d+\s+Narrador", l)) / len(raw)
-                checks.insert(2, {"label": "Diálogo: la narradora no pasa del 45 % de las líneas", "ok": share <= 0.45, "value": f"{share * 100:.0f} %"})
     cierre = st.get("cierre") or "dilema"
     if cierre != "dilema":
         checks = [c for c in checks if c["label"] != "Cierra con dilema"]
@@ -228,12 +212,6 @@ def score_variant(script, st):
         if cierre == "pregunta" and lines:
             checks.append({"label": "Cierra con pregunta para comentarios", "ok": "?" in last, "value": ""})
         if cierre == "seco" and lines:
-            raw_ = [l.strip() for l in str(script).splitlines() if l.strip()]
-            run = best = 0
-            for l in raw_:
-                run = run + 1 if re.match(r"^L\d+\s+Narrador", l) else 0
-                best = max(best, run)
-            checks.append({"label": "Diálogo: la narradora no encadena más de 2 líneas", "ok": best <= 2, "value": f"máx. {best} seguidas"})
             for c_ in checks:
                 if c_["label"].startswith("Abre un misterio"):
                     c_["label"] = "Abre un misterio (queda abierto para la parte siguiente)"
@@ -248,7 +226,7 @@ REPAIR_ROUNDS = int(os.environ.get("GEN_REPAIR_ROUNDS", "3"))
 BUDGET_S = int(os.environ.get("GEN_BUDGET_S", "300"))
 
 REVIEW_SYSTEM = """Eres el editor de guiones de una serie de vídeos cortos virales de TikTok. Recibes un guion, los puntos del checklist que NO cumple (con su valor actual y el objetivo) y los conflictos de las otras variantes. Reescribe el guion para que cumpla TODO el checklist y quede sólido, cambiando lo mínimo: mismos personajes, voz y conflicto central.
-Reglas de edición: 0) la duración es OBLIGATORIA: mínimo y máximo exactos indicados en «objetivo»; cuenta las palabras de todas las líneas y ajusta hasta quedar dentro (si falta, añade tensión útil, no relleno; si sobra, recorta); 1) giro emocional antes del segundo indicado: quita o junta las líneas previas, nada de preámbulo; 2) lección corta, sin repetir la misma idea en varias líneas; 3) cero relleno: cada línea avanza la lección o la tensión; 4) el dilema final no debe estar resuelto por la lección: las dos etiquetas son opciones defendibles, sin respuesta correcta; 5) GANCHO: L01 arranca dentro de una situación física con urgencia, en 12 palabras como máximo (puede decirla Mateo o la narradora), y L02 dice qué está en juego; nunca abras describiendo el lugar; después, diálogo rápido en ping-pong y la narradora por debajo del 40 % de las líneas; 6) el conflicto central debe ser distinto al de las otras variantes. Mantén el formato «L01 Personaje: texto» con numeración continua.
+Reglas de edición: 0) la duración es OBLIGATORIA: mínimo y máximo exactos indicados en «objetivo»; cuenta las palabras de todas las líneas y ajusta hasta quedar dentro (si falta, añade tensión útil, no relleno; si sobra, recorta); 1) giro emocional antes del segundo indicado: quita o junta las líneas previas, nada de preámbulo; 2) lección corta, sin repetir la misma idea en varias líneas; 3) cero relleno: cada línea avanza la lección o la tensión; 4) el dilema final no debe estar resuelto por la lección: las dos etiquetas son opciones defendibles, sin respuesta correcta; 5) GANCHO: imita cómo abren los vídeos reales que mejor retuvieron (te llegan en «failing» o en el encargo); nunca abras describiendo el lugar; 6) el conflicto central debe ser distinto al de las otras variantes. Mantén el formato «L01 Personaje: texto» con numeración continua.
 Responde SOLO con un JSON: {"title":"...","script":"L01 ...","closing":["etiqueta 1","etiqueta 2"],"cambios":["qué cambiaste y por qué, breve"],"problemas_restantes":["lo que aún no puedes resolver sin cambiar la historia, o []"]}"""
 
 
@@ -339,7 +317,7 @@ def _audit_one(kind, v, gc):
 
 def _audit(v, gc):
     """Consulta cada parte de la serie por separado (una llamada corta por parte, en paralelo)."""
-    kinds = [k for k in AUDITS if k == "Episodio" or (k == "Ritmo" and gc.get("drama")) or (k == "Regla" and gc["reglas"]) or (k == "Prohibido" and gc["prohibido"]) or (k == "Historia" and gc["historia"])]
+    kinds = [k for k in AUDITS if k == "Episodio" or (k == "Regla" and gc["reglas"]) or (k == "Prohibido" and gc["prohibido"]) or (k == "Historia" and gc["historia"])]
     out, errs = [], []
     with ThreadPoolExecutor(max_workers=len(kinds)) as pool:
         futs = {k: pool.submit(_audit_one, k, v, gc) for k in kinds}

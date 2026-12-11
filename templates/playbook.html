@@ -1,5 +1,9 @@
 {% extends "base.html" %}{% block body %}
 <h1>Playbook</h1>
+<div class="card"><b>🧪 Receta actual</b><p class="sub">Lo que el generador copia hoy: para cada tramo del vídeo, el guion real que mejor conservó al público. Sale solo de tus vídeos con guion y curva ({{ receta.n }} ahora mismo); cuantos más cargues, mejor receta.</p>
+{% for s in receta.segments %}<details><summary><b>{{ s.label }}</b> <span class="sub">· mejor: {{ s.best.title[:38] }} · conserva {{ s.best.keep|num }} % (media {{ s.avg|num }} %)</span></summary>
+<pre>{{ s.best.lines|join('\n') }}</pre><p class="sub">El que más perdió aquí: <a href="{{ url_for('episodio', eid=s.worst.id) }}">{{ s.worst.title[:50] }}</a> ({{ s.worst.keep|num }} %)</p></details>
+{% else %}<p class="sub">Aún no hay receta: hacen falta al menos 2 vídeos con guion y curva de retención.</p>{% endfor %}</div>
 <div class="card" data-study="{{ 1 if running else 0 }}"><b>🔎 Estudio de la IA por fases</b>
 <p class="sub">Solo con vídeos que tienen todos los datos completos: <b>{{ sc.complete }}</b> listos, <b>{{ sc.incomplete }}</b> incompletos (<a href="{{ url_for('pendientes') }}">completar</a>). Cada fase se lanza cuando tú quieras; ②, ③ y el SCAN se activan con {{ sc.min }} vídeos completos para que las comparaciones tengan sentido.</p>
 <p class="st sub">{% if running %}{{ {'solo':'① Estudiando vídeos… ','comparacion':'② Comparando vídeos… ','final':'③ Estudios finales… ','cuenta':'SCAN: cuenta…','resumiendo':'SCAN: estudio final…'}.get(job.phase,'') }}{% if job.phase in ['solo','comparacion','final'] %}{{ job.done or 0 }}/{{ job.total or 0 }}{% endif %}{% elif job.error %}Último error: {{ job.error }}{% endif %}</p>

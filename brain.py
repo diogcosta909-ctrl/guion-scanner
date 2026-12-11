@@ -301,3 +301,66 @@ def make_kit(v, dia=None, sin_encuesta=False, examples=None, label="Día", serie
 def title_examples():
     rows = [r for r in insights.rows() if r.get("views")]
     return [r["title"][:140] for r in sorted(rows, key=lambda r: -r["views"])[:4]]
+
+
+# ---------- receta: lo mejor de cada vídeo, tramo a tramo ----------
+SEGMENTS = [("gancho", "GANCHO (0-5 s)", 0, 5), ("arranque", "ARRANQUE (5-20 s)", 5, 20),
+            ("medio", "TRAMO MEDIO (20-45 s)", 20, 45), ("final", "FINAL (45 s al cierre)", 45, None)]
+
+
+def _seg_text(row, a, b):
+    dur = row.get("ep_duration") or (row.get("features") or {}).get("duration_s")
+    out = []
+    for s in line_spans(row.get("script"), dur):
+        if s["b"] > a and (b is None or s["a"] < b):
+            out.append(f"L{s['n']:02d} {s['who']}: {s['text']}")
+    return out
+
+
+def recipe(series_id=None):
+    """Para cada tramo del vídeo, qué vídeo real retuvo mejor (y cuál peor) y con qué líneas. Sale solo de los datos."""
+    rows = []
+    for r in insights.rows():
+        pts, dur = r.get("retention") or [], r.get("ep_duration") or (r.get("features") or {}).get("duration_s")
+        if len(pts) >= 4 and dur and (r.get("script") or "").strip():
+            rows.append(r)
+    own = [r for r in rows if series_id is not None and r["series_id"] == series_id]
+    if len(own) >= 3:      # con datos propios suficientes, la serie aprende de sí misma
+        rows = own
+    if len(rows) < 2:
+        return {"n": len(rows), "segments": []}
+    segs = []
+    for key, label, a, b in SEGMENTS:
+        scored = []
+        for r in rows:
+            dur = r.get("ep_duration") or (r.get("features") or {}).get("duration_s")
+            ra, rb = (100.0 if a == 0 else _ret(r["retention"], a)), _ret(r["retention"], (dur - 1) if b is None else b)
+            if not ra or rb is None:
+                continue
+            keep = rb / ra * 100
+            lines = _seg_text(r, a, b)
+            if lines:
+                scored.append({"keep": keep, "title": r["title"], "id": r["id"], "views": r.get("views"), "lines": lines,
+                               "own": series_id is not None and r["series_id"] == series_id})
+        if len(scored) < 2:
+            continue
+        scored.sort(key=lambda x: -x["keep"])
+        segs.append({"key": key, "label": label, "best": scored[0], "second": scored[1] if len(scored) > 3 else None,
+                     "worst": scored[-1], "n": len(scored), "avg": sum(x["keep"] for x in scored) / len(scored)})
+    return {"n": len(rows), "segments": segs}
+
+
+def recipe_parts(series_id=None):
+    rc = recipe(series_id)
+    if not rc["segments"]:
+        return []
+    out = (f"RECETA SACADA DE TUS {rc['n']} VÍDEOS CON CURVA (esto manda sobre cualquier regla general): para cada tramo, las líneas reales del vídeo que "
+           "MEJOR conservó al público. Construye el guion nuevo juntando lo que funcionó en cada uno: imita de cada tramo ganador quién habla, "
+           "cuánto dura cada línea, qué tipo de momento es y a qué ritmo cambia; el contenido es nuevo.")
+    for s in rc["segments"]:
+        b, w = s["best"], s["worst"]
+        out += (f"\n\n{s['label']} · mejor: «{b['title'][:70]}» (conserva el {b['keep']:.0f} %; media {s['avg']:.0f} %)\n" + "\n".join(b["lines"][:9]))
+        if s.get("second"):
+            out += f"\n  También funcionó: «{s['second']['title'][:60]}» ({s['second']['keep']:.0f} %): " + " / ".join(s["second"]["lines"][:3])[:420]
+        out += f"\n  El que más perdió aquí: «{w['title'][:60]}» ({w['keep']:.0f} %): " + " / ".join(w["lines"][:4])[:480]
+    return [out]

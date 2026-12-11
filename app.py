@@ -688,7 +688,11 @@ def playbook():
     cov = insights.coverage(data)
     cov["views"] = len(with_data)
     sc = study.counts(data)
-    return render_template("playbook.html", rules=rules, cov=cov, top=ranked[:5], summary=db.get_settings().get("study_summary") or {}, account=db.get_settings().get("study_account") or {},
+    try:
+        receta = brain.recipe()
+    except Exception:
+        receta = {"n": 0, "segments": []}
+    return render_template("playbook.html", receta=receta, rules=rules, cov=cov, top=ranked[:5], summary=db.get_settings().get("study_summary") or {}, account=db.get_settings().get("study_account") or {},
                            job=study.status(), running=study.is_running(), sc=sc,
                            bottom=ranked[-5:][::-1] if len(ranked) > 10 else [])
 

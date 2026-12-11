@@ -15,11 +15,31 @@
 {% if src_chart %}<div class="card"><h2>De dónde viene el público</h2>{{ src_chart }}<div class="sub">Cuanto más alto el «Para ti», más viral: TikTok lo está empujando a desconocidos.</div></div>{% endif %}
 {% if chart %}<div class="card"><h2>Curva de retención</h2>{{ chart }}{{ legend }}</div>{% endif %}
 {% if aut %}<div class="card"><h2>🔬 Autopsia de la curva</h2>
-<p class="sub">El guion cruzado con la retención, línea a línea (tiempos estimados por palabras).{% if aut.hook_loss is not none %} En los primeros 5 s se fue el <b>{{ aut.hook_loss|num }} %</b>.{% endif %}</p>
+<p class="sub">El guion cruzado con la retención, línea a línea ({{ 'tiempos reales, medidos en el vídeo' if aut.lines and aut.lines[0].real else 'tiempos estimados por palabras; sube el vídeo abajo para tener los reales' }}).{% if aut.hook_loss is not none %} En los primeros 5 s se fue el <b>{{ aut.hook_loss|num }} %</b>.{% endif %}</p>
 {% if aut.fugas %}<span class="hd bad">Donde se fue la gente</span><ul class="pts bad">{% for l in aut.fugas %}<li>L{{ '%02d' % l.n }} · s {{ l.a|round|int }} · −{{ l.drop|num(1) }} pts<small>{{ l.who }}: {{ l.text }}</small></li>{% endfor %}</ul>{% endif %}
 {% if aut.retiene %}<span class="hd good">Donde se quedó</span><ul class="pts good">{% for l in aut.retiene %}<li>L{{ '%02d' % l.n }} · s {{ l.a|round|int }} · −{{ l.drop|num(1) }} pts<small>{{ l.who }}: {{ l.text }}</small></li>{% endfor %}</ul>{% endif %}
 <details><summary class="sub">Todas las líneas</summary><div style="overflow-x:auto"><table><tr><th>Línea</th><th>s</th><th>Pierde</th><th></th></tr>
 {% for l in aut.lines %}<tr><td>L{{ '%02d' % l.n }} <span class="sub">{{ l.text[:38] }}</span></td><td>{{ l.a|round|int }}</td><td class="{{ 'no' if l.kind=='fuga' else 'ok' if l.kind=='retiene' }}">−{{ l.drop|num(1) }}</td><td>{{ '🔻' if l.kind=='fuga' else '🟢' if l.kind=='retiene' }}</td></tr>{% endfor %}</table></div></details></div>{% endif %}
+<div class="card" id="desglose"><h2>🎞 Desglose del vídeo</h2>
+{% if dg and dg.status == 'proceso' %}<p class="st" id="dgst">Analizando el vídeo… ({{ dg.paso or 'en cola' }})</p>
+<script>(function(){const el=document.getElementById('dgst');const t=setInterval(async()=>{try{const r=await (await fetch("{{ url_for('desglose_estado', eid=ep.id) }}")).json();if(r.status!=='proceso'){clearInterval(t);location.reload();}else{el.textContent='Analizando el vídeo… ('+(r.paso||'en cola')+')';}}catch(e){}},5000);})();</script>
+{% elif dg and dg.status == 'error' %}<p class="no">No pude desglosarlo: {{ dg.error }}</p>
+{% elif dg and dg.status == 'ok' %}{% set d = dg.data %}{% set m = d.medidas %}{% set an = d.analisis %}
+<p>{{ an.resumen }}</p>
+<p class="row"><span class="pill">{{ m.duracion }} s</span><span class="pill">1.ª palabra: s {{ m.primera_palabra_s }}</span><span class="pill">{{ m.palabras_por_segundo }} palabras/s</span><span class="pill">{{ m.cortes }} cortes de plano ({{ m.cortes_por_10s }} cada 10 s)</span><span class="pill">plano más largo {{ m.plano_mas_largo_s }} s</span><span class="pill">silencios {{ m.silencio_total_s }} s</span><span class="pill {{ 'ok' if d.fiable else 'no' }}">guion casado {{ m.guion_casado_pct }} %</span></p>
+{% if not d.fiable %}<p class="no">El audio no coincide lo bastante con el guion guardado: los tiempos por línea no se usan. Revisa que el guion sea el que se grabó.</p>{% endif %}
+{% if m.voces_pct %}<p class="sub">Reparto de voz: {% for k, v in m.voces_pct.items() %}{{ k }} {{ v }} %{{ ' · ' if not loop.last }}{% endfor %}</p>{% endif %}
+{% if an.primeros_5s %}<span class="hd">Primeros 5 segundos</span><p>{{ an.primeros_5s }}</p>{% endif %}
+{% if an.fugas %}<span class="hd bad">Donde se va la gente</span><ul class="pts bad">{% for x in an.fugas %}<li>s {{ x.s }} · {{ x.linea }}<small>Se oye: {{ x.se_oye }} · Se ve: {{ x.se_ve }} · {{ x.por_que }}</small></li>{% endfor %}</ul>{% endif %}
+{% if an.sostiene %}<span class="hd good">Lo que sostiene</span><ul class="pts good">{% for x in an.sostiene %}<li>s {{ x.s }} · {{ x.linea }}<small>{{ x.que }}</small></li>{% endfor %}</ul>{% endif %}
+{% if an.imagen %}<span class="hd">Imagen</span><p>{{ an.imagen }}</p>{% endif %}
+{% if an.cambios %}<span class="hd">Qué cambiar</span><ul class="pts">{% for c in an.cambios %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}
+<details><summary class="sub">Línea a línea, con su segundo real</summary><div style="overflow-x:auto"><table><tr><th>Línea</th><th>De</th><th>A</th><th>Público</th></tr>
+{% for l in d.lines_all %}<tr><td>L{{ '%02d' % l.n }} <span class="sub">{{ l.who }}: {{ l.text[:46] }}</span></td><td>{{ l.a }}</td><td>{{ l.b }}</td><td>{% if l.ra is not none and l.rb is not none %}{{ l.ra|num }} → {{ l.rb|num }} %{% else %}—{% endif %}{{ ' ~' if l.estimada }}</td></tr>{% endfor %}</table></div></details>
+<details><summary class="sub">Segundo a segundo: lo que se ve ({{ d.planos|length }} fotogramas)</summary>{% for p in d.planos %}<p class="sub"><b>s {{ p.t }}</b>{{ ' ✂' if p.t in d.cuts|map('int')|list }} · {{ p.se_ve }}{% if p.texto %} · «{{ p.texto }}»{% endif %}</p>{% endfor %}</details>
+{% else %}<p class="sub">Sube el vídeo publicado (mp4) y el scanner lo desglosa entero: transcribe el audio con el segundo exacto de cada palabra, mira un fotograma por segundo y los cortes de plano, y lo cruza con la curva. Con eso la autopsia y la receta usan tiempos reales en vez de estimados.</p>{% endif %}
+{% if not (dg and dg.status == 'proceso') %}<form method="post" action="{{ url_for('desglose_subir', eid=ep.id) }}" enctype="multipart/form-data" data-busy="Subiendo el vídeo…"><input type="file" name="video" accept="video/mp4,video/*" required>
+<p><button class="btn sec">{{ '🔁 Desglosar otra vez' if dg else '🎞 Desglosar vídeo' }}</button> <span class="sub">Máx. 60 MB. Usa créditos de ElevenLabs (transcripción) y de la API de Claude.</span></p></form>{% endif %}</div>
 <div class="card"><h2>🎬 Fotograma 0</h2>
 {% if ep.frame0 %}<p><b>{{ ep.frame0.nota }}/10</b> · {{ ep.frame0.se_ve }}</p>
 <p class="sub">{{ 'Se entiende solo' if ep.frame0.se_entiende_solo else 'No se entiende sin contexto' }} · {{ 'con cara' if ep.frame0.hay_cara else 'sin cara' }} · {{ 'da intriga' if ep.frame0.intriga else 'sin intriga' }}{% if ep.frame0.texto %} · texto: «{{ ep.frame0.texto }}»{% endif %}</p>

@@ -7,7 +7,7 @@ import threading
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from flask import Flask, Response, flash, jsonify, redirect, render_template, request, url_for
@@ -16,6 +16,7 @@ from werkzeug.exceptions import HTTPException
 
 import analyzer
 import brain
+import desglose
 import charts
 import creator
 import db
@@ -306,12 +307,44 @@ def episodio(eid):
     src = ep.get("sources") or {}
     src_chart = charts.bars(sorted(((("⭐ " if k == "for_you" else "") + lab, src[k]) for k, lab in insights.SOURCE_LABELS.items() if src.get(k) is not None),
                                    key=lambda t: -t[1]), "%", 0) if src else None
+    dg = desglose.get(eid)
+    if dg and dg["status"] == "ok":
+        ep["real_lines"] = (dg["data"] or {}).get("lines") or []
     try:
         aut = brain.autopsy(ep)
     except Exception:
         aut = None
-    return render_template("episodio.html", aut=aut, src_chart=src_chart, ep=ep, pred=ep.get("pred"), f=f, t=t, ai=ai, chart=chart, legend=charts.legend(lines) if lines else None,
+    if dg and dg["status"] == "ok" and cands:      # público al empezar y al acabar cada línea, con el tiempo real
+        pts = max(cands, key=lambda s: (len(s["retention"]), s["taken_at"]))["retention"]
+        for l in (dg["data"] or {}).get("lines_all") or []:
+            ra, rb = insights.ret_at(pts, l["a"]), insights.ret_at(pts, l["b"])
+            l["ra"], l["rb"] = ra, rb
+    return render_template("episodio.html", dg=dg, aut=aut, src_chart=src_chart, ep=ep, pred=ep.get("pred"), f=f, t=t, ai=ai, chart=chart, legend=charts.legend(lines) if lines else None,
                            series=_series_names(), ep_missing=insights.missing(next((r for r in insights.rows() if r["id"] == eid), {})), sc=study.counts())
+
+
+@app.post("/e/<int:eid>/desglose")
+def desglose_subir(eid):
+    ep = db.query("SELECT id, script FROM episodes WHERE id = %s", (eid,), one=True)
+    f = request.files.get("video")
+    if not ep:
+        return "No existe ese episodio", 404
+    if not f or not f.filename:
+        flash("Elige el archivo de vídeo (mp4).")
+    elif not (ep["script"] or "").strip():
+        flash("Este episodio no tiene guion: súbelo antes, para poder colocar cada línea en su segundo.")
+    elif (desglose.get(eid) or {}).get("status") == "proceso" and (datetime.now(timezone.utc) - desglose.get(eid)["updated_at"]).total_seconds() < 600:
+        flash("Ya hay un desglose en marcha para este vídeo.")
+    else:
+        desglose.start(eid, f.read())
+        flash("Vídeo recibido. El desglose tarda 1-3 minutos; esta página se actualiza sola.")
+    return redirect(url_for("episodio", eid=eid) + "#desglose")
+
+
+@app.get("/e/<int:eid>/desglose/estado")
+def desglose_estado(eid):
+    d = desglose.get(eid) or {}
+    return jsonify({"status": d.get("status"), "paso": d.get("paso"), "error": d.get("error")})
 
 
 @app.post("/e/<int:eid>/editar")
@@ -1264,12 +1297,14 @@ def diagnostico():
         if w and wps and abs(w - wps) >= 0.1 and len([r for r in data if r["series_id"] == sid and r.get("ret_src") == "tiktok"]) >= 3:
             por_serie.append(f"{nombre}: {w}")
     if wps:
-        est = (st["duration_min"] + st["duration_max"]) / 2
         add("ok" if abs(wps - 2.4) < 0.05 else "aviso", f"Ritmo de voz medido: {wps} palabras por segundo",
             f"Es la mediana de la cuenta. Al generar se usa el ritmo de los últimos vídeos de la propia serie cuando hay 3 o más"
             + (f" ({'; '.join(sorted(por_serie))})." if por_serie else "."))
     else:
         add("aviso", "Ritmo de voz sin medir", "Hacen falta 10 vídeos con guion y curva exacta; mientras tanto se usa 2,4 palabras por segundo.")
+    n_dg = db.query("SELECT count(*) AS n FROM breakdowns WHERE status = 'ok'", one=True)["n"]
+    add("ok" if n_dg >= 5 else "aviso", f"{n_dg} vídeos desglosados (audio e imagen)",
+        "Con el vídeo desglosado, la autopsia y la receta usan el segundo real de cada línea en vez de estimarlo. Sube el mp4 en la ficha de cada episodio, empezando por los más vistos.")
     pend = st.get("exactas_pend") or []
     if pend:
         add("aviso", f"{len(pend)} curvas exactas sin episodio", "Leídas de TikTok pero sin asignar. Asígnalas en «Curvas exactas».", [{"id": None, "t": (x.get("caption") or str(x.get("tiktok_id")))[:80]} for x in pend])

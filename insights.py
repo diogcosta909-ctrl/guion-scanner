@@ -47,7 +47,8 @@ SELECT e.id, e.title, e.tiktok_id, e.frame0, e.exp, e.pub, e.study, e.study_sig,
        sr.avg_watch_s, sr.full_watch_pct, sr.new_followers, sr.revenue, sr.sources,
        COALESCE(sr.fyp_pct, (sr.sources ->> 'for_you')::real) AS fyp_pct,
        COALESCE(sr.retention, '[]'::jsonb) AS retention, sr.ret_src, sn.label AS snap_label, sn.taken_at,
-       (SELECT count(*) FROM captures c WHERE c.episode_id = e.id) AS n_captures
+       (SELECT count(*) FROM captures c WHERE c.episode_id = e.id) AS n_captures,
+       (SELECT b.data -> 'lines' FROM breakdowns b WHERE b.episode_id = e.id AND b.status = 'ok') AS real_lines
 FROM episodes e
 JOIN series s ON s.id = e.series_id
 LEFT JOIN LATERAL (SELECT * FROM snapshots WHERE episode_id = e.id ORDER BY taken_at DESC LIMIT 1) sn ON true

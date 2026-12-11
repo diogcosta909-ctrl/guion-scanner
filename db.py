@@ -67,6 +67,14 @@ CREATE TABLE IF NOT EXISTS captures (
   img BYTEA NOT NULL
 );
 CREATE INDEX IF NOT EXISTS captures_episode_idx ON captures(episode_id);
+CREATE TABLE IF NOT EXISTS breakdowns (
+  episode_id INT PRIMARY KEY REFERENCES episodes(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'proceso',
+  data JSONB,
+  error TEXT,
+  paso TEXT,
+  updated_at TIMESTAMPTZ DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS rules (
   id SERIAL PRIMARY KEY,
   text TEXT NOT NULL,

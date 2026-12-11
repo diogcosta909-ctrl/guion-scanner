@@ -45,11 +45,18 @@ def line_spans(script, dur):
     return out
 
 
+def spans_of(row):
+    """Tiempo de cada línea: el real si el vídeo está desglosado (audio transcrito), y si no el reparto por palabras."""
+    real = row.get("real_lines") or []
+    if len(real) >= 3:
+        return [{"n": l["n"], "who": l.get("who") or "", "text": l["text"], "a": float(l["a"]), "b": float(l["b"]), "real": True} for l in real]
+    return line_spans(row.get("script"), row.get("ep_duration") or (row.get("features") or {}).get("duration_s"))
+
+
 def autopsy(row):
     """Cuánta gente se va en cada línea del guion. None si falta curva, guion o duración."""
     pts = row.get("retention") or []
-    dur = row.get("ep_duration") or (row.get("features") or {}).get("duration_s")
-    spans = line_spans(row.get("script"), dur)
+    spans = spans_of(row)
     if len(pts) < 4 or not spans:
         return None
     lines = []
@@ -338,9 +345,8 @@ def _inicio_medido(points):
 
 
 def _seg_text(row, a, b):
-    dur = row.get("ep_duration") or (row.get("features") or {}).get("duration_s")
     out = []
-    for s in line_spans(row.get("script"), dur):
+    for s in spans_of(row):
         if s["b"] > a and (b is None or s["a"] < b):
             out.append(f"L{s['n']:02d} {s['who']}: {s['text']}")
     return out

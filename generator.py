@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import analyzer
 import brain
+import desglose
 import db
 import guia
 import insights
@@ -126,7 +127,7 @@ def build_prompt(series_id, idea, n, st, dia=None):
     parts.extend(edit_parts(series_id))
     parts.extend(receta)
     parts.extend(hook_bank())
-    for fn in (brain.autopsy_parts, brain.piece_bank, brain.frame_parts, lambda: brain.fatigue_parts(series_id)):
+    for fn in (brain.autopsy_parts, desglose.parts, brain.piece_bank, brain.frame_parts, lambda: brain.fatigue_parts(series_id)):
         try:
             parts.extend(fn())
         except Exception:

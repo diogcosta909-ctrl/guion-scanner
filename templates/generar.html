@@ -2,7 +2,7 @@
 <h1>Generar guion</h1>
 {% if not series %}<div class="card empty">Primero crea una serie.<br><br><a class="btn" href="{{ url_for('series_page') }}">Ir a Series</a></div>{% else %}
 <form class="card" method="post" data-busy="Escribiendo y puntuando… (puede tardar un minuto)">
-<label>Serie</label><select name="series_id"><option value="-1">🎬 Vídeo suelto (sin serie)</option>{% for s in series if s.name != 'Vídeos sueltos' %}<option value="{{ s.id }}" {{ 'selected' if loop.first }}>{{ s.name }}{{ ' · ✓ guía' if s.has_guide }}</option>{% endfor %}</select>
+<label>Serie</label><select name="series_id"><option value="-1">🎬 Vídeo suelto (sin serie)</option>{% for s in series if s.name != 'Vídeos sueltos' %}<option value="{{ s.id }}" {{ 'selected' if (s.id == last_sid or (not last_sid and loop.first)) }}>{{ s.name }}{{ ' · ✓ guía' if s.has_guide }}</option>{% endfor %}</select>
 {% for sid, g in guides.items() %}<div class="gbox" data-gsid="{{ sid }}" hidden>
 <div class="gok">✓ Esta serie tiene guía <span class="sub">· {{ g.days|length }} días{% if g.at %} · {{ g.at|local }}{% endif %}</span></div>
 <details class="gall"><summary>🗺 VER GUÍA</summary>

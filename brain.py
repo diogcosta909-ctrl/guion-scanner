@@ -2,6 +2,7 @@
 autopsia de la curva línea a línea, banco de piezas ganadoras, fatiga de fórmulas,
 experimentos A/B, lectura del fotograma 0 y kit de publicación."""
 import json
+from datetime import datetime, timezone
 import re
 from collections import Counter
 from statistics import median
@@ -152,8 +153,13 @@ def fatigue(data=None, series_id=None):
     for r in data:
         if r.get("views") is not None and (series_id is None or r["series_id"] == series_id):
             by.setdefault((r["series_id"], r["series"]), []).append(r)
+    now = datetime.now(timezone.utc)
+    edad = lambda r: (now - (r.get("published_at") or r["created_at"])).total_seconds() / 86400
     for (sid, name), rows in by.items():
         rows.sort(key=lambda r: r.get("published_at") or r["created_at"])
+        if not rows or edad(rows[-1]) > 21:
+            continue        # serie parada: avisar de su «fatiga» solo mete ruido
+        rows = [r for r in rows if edad(r) >= 3]      # un vídeo de menos de 3 días aún está sumando vistas: no se compara
         if len(rows) < 6:
             continue
         last, prev = [r["views"] for r in rows[-3:]], [r["views"] for r in rows[-6:-3]]

@@ -987,7 +987,8 @@ def generar():
                           LEFT JOIN series s ON s.id = g.series_id ORDER BY g.created_at DESC LIMIT 10""")
     exp = brain.active_experiment()
     exp_next = (brain.next_arm(exp), ) if exp else None
-    return render_template("generar.html", exp=exp, exp_arm=exp_next[0] if exp else None, series=series, st=st, history=history, guides=guides)
+    ult = db.query("SELECT series_id FROM generations ORDER BY id DESC LIMIT 1", one=True)
+    return render_template("generar.html", last_sid=ult["series_id"] if ult else None, exp=exp, exp_arm=exp_next[0] if exp else None, series=series, st=st, history=history, guides=guides)
 
 
 def _generar_bg(gid, sid, idea, n, st, dia):

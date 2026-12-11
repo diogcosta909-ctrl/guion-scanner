@@ -1,7 +1,8 @@
 {% extends "base.html" %}{% block body %}
 <h1>Playbook</h1>
-<div class="card"><b>🧪 Receta actual</b><p class="sub">Lo que el generador copia hoy: para cada tramo del vídeo, el guion real que mejor conservó al público. Sale solo de tus vídeos con guion y curva ({{ receta.n }} ahora mismo); cuantos más cargues, mejor receta.</p>
-{% for s in receta.segments %}<details><summary><b>{{ s.label }}</b> <span class="sub">· mejor: {{ s.best.title[:38] }}{% if s.best.serie %} [{{ s.best.serie[:22] }}]{% endif %} · conserva {{ s.best.keep|num }} % (media {{ s.avg|num }} %)</span></summary>
+<div class="card"><b>🧪 Receta actual</b><p class="sub">Lo que el generador copia hoy: para cada tramo del vídeo, el guion real que mejor conservó al público. Sale solo de tus vídeos con guion y curva ({{ receta.n }} ahora mismo); cuantos más cargues, mejor receta. El modelo de cada tramo sale de la mitad de vídeos con más vistas.</p>
+<p class="sub">Ver la receta de: <a href="{{ url_for('playbook') }}">{% if not rsel %}<b>todas</b>{% else %}todas{% endif %}</a>{% for x in rseries %} · <a href="{{ url_for('playbook', serie=x.id) }}">{% if rsel == x.id %}<b>{{ x.name[:22] }}</b>{% else %}{{ x.name[:22] }}{% endif %}</a>{% endfor %}</p>
+{% for s in receta.segments %}<details><summary><b>{{ s.label }}</b> <span class="sub">· mejor: {{ s.best.title[:38] }}{% if s.best.serie %} [{{ s.best.serie[:22] }}]{% endif %} · conserva {{ s.best.keep|num }} % (media {{ s.avg|num }} %){% if s.best.views %} · {{ s.best.views|num }} vistas{% endif %}</span></summary>
 <pre>{{ s.best.lines|join('\n') }}</pre><p class="sub">El que más perdió aquí: <a href="{{ url_for('episodio', eid=s.worst.id) }}">{{ s.worst.title[:50] }}</a> ({{ s.worst.keep|num }} %)</p></details>
 {% else %}<p class="sub">Aún no hay receta: hacen falta al menos 2 vídeos con guion y curva de retención.</p>{% endfor %}</div>
 <div class="card" data-study="{{ 1 if running else 0 }}"><b>🔎 Estudio de la IA por fases</b>

@@ -308,6 +308,11 @@ SEGMENTS = [("gancho", "GANCHO (0-5 s)", 0, 5), ("arranque", "ARRANQUE (5-20 s)"
             ("medio", "TRAMO MEDIO (20-45 s)", 20, 45), ("final", "FINAL (45 s al cierre)", 45, None)]
 
 
+def _medido(points, t, tol=3):
+    """¿Hay un punto real de la curva cerca del segundo t? (sin él, el valor sería interpolado desde el 100 % inicial)"""
+    return t == 0 or any(abs(float(p["t"]) - t) <= tol and float(p["t"]) > 0 for p in points or [])
+
+
 def _seg_text(row, a, b):
     dur = row.get("ep_duration") or (row.get("features") or {}).get("duration_s")
     out = []
@@ -337,14 +342,24 @@ def recipe(series_id=None):
         for r in (todos if a == 0 else rows):      # el gancho aprende de TODOS los vídeos; el resto, de la serie
             dur = r.get("ep_duration") or (r.get("features") or {}).get("duration_s")
             ra, rb = (100.0 if a == 0 else _ret(r["retention"], a)), _ret(r["retention"], (dur - 1) if b is None else b)
-            if not ra or rb is None:
-                continue
+            if not ra or rb is None or not _medido(r["retention"], a) or not _medido(r["retention"], (dur - 1) if b is None else b):
+                continue        # sin puntos reales en los bordes del tramo, no se compara
             keep = rb / ra * 100
             lines = _seg_text(r, a, b)
             if lines:
                 scored.append({"keep": keep, "title": r["title"], "id": r["id"], "views": r.get("views"), "lines": lines,
                                "own": series_id is not None and r["series_id"] == series_id, "serie": names.get(r["series_id"], "")})
         if len(scored) < 2:
+            continue
+        vs = sorted(x["views"] for x in scored if x["views"])
+        if len(vs) >= 4:      # el modelo sale de los vídeos que TikTok sí empujó (mitad alta de vistas): retener a poca gente no cuenta
+            corte = vs[len(vs) // 2]
+            fuertes = [x for x in scored if (x["views"] or 0) >= corte]
+            flojos = [x for x in scored if (x["views"] or 0) < corte]
+            fuertes.sort(key=lambda x: -x["keep"]); flojos.sort(key=lambda x: -x["keep"])
+            scored_all = sorted(scored, key=lambda x: -x["keep"])
+            segs.append({"key": key, "label": label, "best": fuertes[0], "second": fuertes[1] if len(fuertes) > 2 else None,
+                         "worst": scored_all[-1], "n": len(scored), "avg": sum(x["keep"] for x in scored) / len(scored), "corte": corte})
             continue
         scored.sort(key=lambda x: -x["keep"])
         segs.append({"key": key, "label": label, "best": scored[0], "second": scored[1] if len(scored) > 3 else None,
@@ -363,7 +378,7 @@ def recipe_parts(series_id=None):
         b, w = s["best"], s["worst"]
         if not b.get("own") and series_id is not None:
             out += f"\n\n(El tramo siguiente sale de otra serie, «{b.get('serie', '')}»: copia SOLO la forma —quién abre, tipo y longitud de frase—; ni sus personajes ni su historia.)"
-        out += (f"\n\n{s['label']} · mejor: «{b['title'][:70]}» (conserva el {b['keep']:.0f} %; media {s['avg']:.0f} %)\n" + "\n".join(b["lines"][:9]))
+        out += (f"\n\n{s['label']} · mejor: «{b['title'][:70]}» (conserva el {b['keep']:.0f} %; media {s['avg']:.0f} %{'; ' + format(int(b['views']), ',').replace(',', '.') + ' vistas' if b.get('views') else ''})\n" + "\n".join(b["lines"][:9]))
         if s.get("second"):
             out += f"\n  También funcionó: «{s['second']['title'][:60]}» ({s['second']['keep']:.0f} %): " + " / ".join(s["second"]["lines"][:3])[:420]
         out += f"\n  El que más perdió aquí: «{w['title'][:60]}» ({w['keep']:.0f} %): " + " / ".join(w["lines"][:4])[:480]

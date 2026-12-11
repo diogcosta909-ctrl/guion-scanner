@@ -308,9 +308,14 @@ SEGMENTS = [("gancho", "GANCHO (0-5 s)", 0, 5), ("arranque", "ARRANQUE (5-20 s)"
             ("medio", "TRAMO MEDIO (20-45 s)", 20, 45), ("final", "FINAL (45 s al cierre)", 45, None)]
 
 
-def _medido(points, t, tol=3):
+def _medido(points, t, tol=2):
     """¿Hay un punto real de la curva cerca del segundo t? (sin él, el valor sería interpolado desde el 100 % inicial)"""
     return t == 0 or any(abs(float(p["t"]) - t) <= tol and float(p["t"]) > 0 for p in points or [])
+
+
+def _inicio_medido(points):
+    """El gancho solo se compara si la curva tiene al menos un punto real en los 3 primeros segundos."""
+    return any(0 < float(p["t"]) <= 3 for p in points or [])
 
 
 def _seg_text(row, a, b):
@@ -343,6 +348,8 @@ def recipe(series_id=None):
             ra, rb = (100.0 if a == 0 else _ret(r["retention"], a)), _ret(r["retention"], (dur - 1) if b is None else b)
             if not ra or rb is None or not _medido(r["retention"], a) or not _medido(r["retention"], (dur - 1) if b is None else b):
                 continue        # sin puntos reales en los bordes del tramo, no se compara
+            if a == 0 and not _inicio_medido(r["retention"]):
+                continue
             keep = rb / ra * 100
             lines = _seg_text(r, a, b)
             if lines:

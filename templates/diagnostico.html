@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block body %}
+<h1>Diagnóstico</h1>
+<div class="card"><b>{{ n.mal }} fallos · {{ n.aviso }} avisos · {{ n.ok }} correctos</b>
+<p class="sub">Revisión de calibrado con los datos de ahora mismo. Recarga la página después de arreglar algo.</p></div>
+{% for c in checks %}<div class="card"><b>{{ {'mal': '🔴', 'aviso': '🟡', 'ok': '🟢'}[c.nivel] }} {{ c.titulo }}</b>
+<p class="sub">{{ c.detalle }}</p>
+{% if c['items'] %}<details><summary class="sub">Ver {{ c['items']|length }}</summary>{% for i in c['items'] %}<p class="sub">{% if i.id %}<a href="{{ url_for('episodio', eid=i.id) }}">{{ i.t }}</a>{% else %}{{ i.t }}{% endif %}</p>{% endfor %}</details>{% endif %}</div>{% endfor %}
+{% endblock %}

@@ -1037,6 +1037,7 @@ def generacion_final(gid, idx):
         return redirect(url_for("generacion", gid=gid))
     m = re.match(r"\[Episodio (\d+)\]", g["idea"] or "")
     changes, lessons = generator.save_edit(g["series_id"], gid, int(m.group(1)) if m else None, generator.assemble(v), final)
+    generator.calibrar()
     sc = generator.score_variant(body, db.get_settings())
     pred = {"score": sc.get("score"), "model": v.get("pred") or {}}
     kit, n_pub = dict(v.get("kit") or {}), 0
@@ -1206,6 +1207,83 @@ def exportar():
     dump["settings"] = db.get_settings()
     return Response(json.dumps(dump, ensure_ascii=False, default=str, indent=1), mimetype="application/json",
                     headers={"Content-Disposition": "attachment; filename=guion-scanner.json"})
+
+
+# ---------- diagnóstico ----------
+@app.get("/diagnostico")
+def diagnostico():
+    """Revisión de calibrado: datos que faltan o no cuadran, y lo que eso le quita al generador."""
+    data = insights.rows()
+    st = db.get_settings()
+    checks = []
+
+    def add(nivel, titulo, detalle, items=None):
+        checks.append({"nivel": nivel, "titulo": titulo, "detalle": detalle, "items": items or []})
+
+    lnk = lambda r: {"id": r["id"], "t": f"{r['series'][:16]} · {r['title'][:60]}" + (f" · {r['views']:,} vistas".replace(",", ".") if r.get("views") else "")}
+    estados = {}
+    for r in data:
+        estados.setdefault(insights.curve_state(r), []).append(r)
+    exact = [r for r in data if r.get("ret_src") == "tiktok"]
+    add("ok", f"{len(exact)} curvas exactas de TikTok Studio", f"{len(estados.get('verificada', []))} verificadas en total; son las que usa la receta.")
+    if estados.get("dudosa"):
+        add("mal", f"{len(estados['dudosa'])} curvas dudosas", "No entran en la receta. Hay que leerlas otra vez de TikTok Studio.", [lnk(r) for r in estados["dudosa"]])
+    if estados.get("sin_verificar"):
+        add("aviso", f"{len(estados['sin_verificar'])} curvas sin verificar", "Les falta el tiempo medio visto.", [lnk(r) for r in estados["sin_verificar"]])
+    keep = {r["id"] for r in insights.sin_duplicados(data)}
+    dups = [r for r in data if r["id"] not in keep]
+    if dups:
+        add("mal", f"{len(dups)} episodios duplicados", "Mismo título que otro episodio con más datos. El scanner ya los ignora al generar, pero conviene borrarlos.", [lnk(r) for r in dups])
+    unicos = [r for r in data if r["id"] in keep]
+    sin_guion = sorted((r for r in unicos if not (r.get("script") or "").strip() and r.get("views")), key=lambda r: -(r["views"] or 0))
+    if sin_guion:
+        add("aviso", f"{len(sin_guion)} vídeos con datos pero sin guion", "Tienen curva y vistas, pero sin guion el scanner no puede aprender de ellos.", [lnk(r) for r in sin_guion])
+    sin_curva = sorted((r for r in unicos if (r.get("script") or "").strip() and len(r.get("retention") or []) < 3), key=lambda r: -(r["views"] or 0))
+    if sin_curva:
+        add("aviso", f"{len(sin_curva)} episodios con guion pero sin curva", "No cuentan para la receta.", [lnk(r) for r in sin_curva])
+    sin_vistas = [r for r in unicos if not r.get("views") and len(r.get("retention") or []) >= 3]
+    if sin_vistas:
+        add("mal", f"{len(sin_vistas)} vídeos con curva pero sin vistas", "Sin vistas no pueden ser modelo de ningún tramo. Sube la captura del resumen.", [lnk(r) for r in sin_vistas])
+    sin_fecha = [r for r in unicos if not r.get("published_at") and len(r.get("retention") or []) >= 3]
+    if sin_fecha:
+        add("aviso", f"{len(sin_fecha)} vídeos publicados sin fecha", "La fecha ordena los episodios para dar continuidad al siguiente guion.", [lnk(r) for r in sin_fecha])
+    desc = []
+    for r in exact:
+        last = max((p["t"] for p in r["retention"]), default=0)
+        if r.get("ep_duration") is None or abs(r["ep_duration"] - last) > 2:
+            desc.append({"id": r["id"], "t": f"{r['title'][:50]} · duración guardada {r.get('ep_duration')} s, real {last} s"})
+    if desc:
+        add("mal", f"{len(desc)} duraciones que no coinciden con TikTok", "La duración reparte las líneas del guion sobre la curva; si está mal, la autopsia señala líneas equivocadas.", desc)
+    else:
+        add("ok", "Duraciones", "La duración de todos los vídeos con curva exacta coincide con TikTok.")
+    wps = insights.measured_wps(data)
+    if wps:
+        est = (st["duration_min"] + st["duration_max"]) / 2
+        add("ok" if abs(wps - 2.4) < 0.05 else "aviso", f"Ritmo de voz medido: {wps} palabras por segundo",
+            f"El generador ya usa este valor para calcular la duración (antes usaba 2,4 fijo: un guion pensado para {est:.0f} s duraba en realidad {est * 2.4 / wps:.0f} s).")
+    else:
+        add("aviso", "Ritmo de voz sin medir", "Hacen falta 10 vídeos con guion y curva exacta; mientras tanto se usa 2,4 palabras por segundo.")
+    pend = st.get("exactas_pend") or []
+    if pend:
+        add("aviso", f"{len(pend)} curvas exactas sin episodio", "Leídas de TikTok pero sin asignar. Asígnalas en «Curvas exactas».", [{"id": None, "t": (x.get("caption") or str(x.get("tiktok_id")))[:80]} for x in pend])
+    try:
+        rc = brain.recipe()
+    except Exception as exc:
+        rc = {"n": 0, "segments": []}
+        add("mal", "La receta falla", str(exc)[:200])
+    if len(rc["segments"]) == 4:
+        add("ok", f"Receta completa: 4 tramos con {rc['n']} vídeos", " · ".join(f"{s['key']}: {s['best']['title'][:28]} ({s['best']['keep']:.0f} {s.get('unit', '%')})" for s in rc["segments"]))
+    else:
+        add("mal", f"Receta incompleta: {len(rc['segments'])} de 4 tramos", "Faltan vídeos con guion y curva verificada.")
+    viejas = study.pending("solo", data)
+    if viejas:
+        add("aviso", f"{len(viejas)} estudios de la IA desactualizados", "Se hicieron con las curvas antiguas (leídas de capturas). Relánzalos desde Pendientes → «Estudiar» para que las reglas aprendidas salgan de las curvas exactas.")
+    reglas_ia = db.query("SELECT count(*) AS n FROM rules WHERE active AND source = 'claude'", one=True)["n"]
+    if reglas_ia:
+        add("aviso", f"{reglas_ia} reglas escritas por la IA siguen activas", "Salieron del estudio con las curvas antiguas y el generador las recibe como «reglas aprendidas». Desactívalas en Playbook o recalcúlalas después de rehacer los estudios.")
+    orden = {"mal": 0, "aviso": 1, "ok": 2}
+    checks.sort(key=lambda c: orden[c["nivel"]])
+    return render_template("diagnostico.html", checks=checks, n={k: sum(1 for c in checks if c["nivel"] == k) for k in orden})
 
 
 # ---------- precisión y predictor ----------

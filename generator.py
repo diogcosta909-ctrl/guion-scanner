@@ -32,15 +32,19 @@ def _fmt_metrics(m):
 
 
 def hook_bank():
-    """Primeras líneas de los vídeos publicados, ordenadas por la retención real a los 5 s (o por vistas si no hay curva)."""
+    """Primeras líneas de los vídeos publicados, ordenadas por la retención real a los 5 s (curvas verificadas; o por vistas si no hay)."""
     items = []
-    for r_ in insights.rows():
-        lines = [l.strip() for l in (r_.get("script") or "").splitlines() if l.strip()][:2]
+    for r_ in insights.sin_duplicados(insights.rows()):
+        lines = [f"{l.get('speaker') or ''}: {l['text']}" for l in analyzer.parse_script(r_.get("script") or "")][:2]
         if not lines:
             continue
-        r3, r5 = insights.ret_at(r_.get("retention"), 3), insights.ret_at(r_.get("retention"), 5)
+        ok = insights.curve_state(r_) == "verificada"
+        r3, r5 = (insights.ret_at(r_.get("retention"), 3), insights.ret_at(r_.get("retention"), 5)) if ok else (None, None)
         items.append({"hook": " / ".join(lines), "r3": r3, "r5": r5, "views": r_["m"].get("views"), "title": r_["title"]})
     with_ret = [i for i in items if i["r5"] is not None]
+    vs = sorted(i["views"] for i in with_ret if i["views"])
+    if len(vs) >= 6:      # como en la receta: solo cuentan los vídeos que TikTok sí enseñó (mitad alta de vistas)
+        with_ret = [i for i in with_ret if (i["views"] or 0) >= vs[len(vs) // 2]]
     if len(with_ret) >= 3:
         ranked, by = sorted(with_ret, key=lambda i: -i["r5"]), "retención a los 5 s"
     else:
@@ -82,16 +86,16 @@ def knowledge_parts():
 
 def build_prompt(series_id, idea, n, st, dia=None):
     serie = db.query("SELECT name, bible FROM series WHERE id = %s", (series_id,), one=True)
-    data = [r for r in insights.rows() if r["series_id"] == series_id]
-    ranked = insights.best_worst(data)
+    todas = insights.sin_duplicados(insights.rows())
+    data = [r for r in todas if r["series_id"] == series_id]
+    por_vistas = lambda rs: sorted((r for r in rs if r.get("views") and (r.get("script") or "").strip()), key=lambda r: -r["views"])
+    ranked = por_vistas(data)      # «mejor» = el que más lejos llegó; el % completo depende de la duración y no sirve para comparar
     scope = "de la serie"
-    if len([r for r in ranked if (r.get("script") or "").strip()]) < 2:
-        pool = [r for r in insights.rows() if (r.get("script") or "").strip()]
-        if len(pool) > len(ranked):
-            ranked, scope = insights.best_worst(pool), "de la cuenta"
+    if len(ranked) < 2:
+        ranked, scope = por_vistas(todas), "de la cuenta"
     guide_mode = False
     lo, hi = st["duration_min"], st["duration_max"]
-    gtxt = (serie_g := db.query("SELECT guide FROM series WHERE id = %s", (series_id,), one=True)["guide"]).strip()
+    gtxt = db.query("SELECT guide FROM series WHERE id = %s", (series_id,), one=True)["guide"].strip()
     gp = guia.parts(series_id) if gtxt else {"reglas": "", "prohibido": "", "historia": ""}
     grules = gp["reglas"]
     if grules:
@@ -164,7 +168,7 @@ def build_prompt(series_id, idea, n, st, dia=None):
     if dia and _winners(series_id, dia):
         parts.append(_winners(series_id, dia))
     if dia:
-        recent = sorted((r for r in data if r["script"].strip() and r.get("published_at")), key=lambda r: r["published_at"])[-2:]
+        recent = sorted((r for r in data if r["script"].strip()), key=lambda r: r.get("published_at") or r["created_at"])[-2:]
         parts.append(f"ESTE ES EL EPISODIO Nº {dia} de la serie (Día/Parte {dia}): continúa la historia desde donde acabó el anterior, con los mismos personajes y tono, "
                      "sin repetir escenas, y deja claro el avance respecto al episodio anterior.")
         if recent:
@@ -486,8 +490,17 @@ def _refine(v, others, st, deadline, repeated=False, gc=None):
     return cur
 
 
+def calibrar():
+    """Ritmo real de la voz (palabras por segundo medidas en tus vídeos), para que la duración estimada sea la real."""
+    try:
+        analyzer.WPS_DEFAULT = insights.measured_wps() or analyzer.WPS_DEFAULT
+    except Exception:
+        pass
+
+
 def generate(series_id, idea, n, st, dia=None):
     started = time.time()
+    calibrar()
     gc = _guide_ctx(series_id, dia)
     if gc:
         n = min(n, 2)

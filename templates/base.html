@@ -3,7 +3,7 @@
 <meta name="theme-color" content="#0b0d12"><title>{% block title %}Guion Scanner{% endblock %}</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"><script>document.documentElement.className="js"</script></head><body>
 <div class="top"><a class="logo" href="{{ url_for('panel') }}">guion<b>·</b>scanner</a>
-<span class="row"><a class="gear" href="{{ url_for('importar') }}" title="Importar de Metricool">⬇</a><a class="gear" href="{{ url_for('guia_page') }}" title="Guía de la serie">🗺</a><a class="gear" href="{{ url_for('series_page') }}" title="Series">📚</a><a class="gear" href="{{ url_for('ajustes') }}" title="Ajustes">⚙</a></span></div>
+<span class="row"><a class="gear" href="{{ url_for('importar') }}" title="Importar de Metricool">⬇</a><a class="gear" href="{{ url_for('diagnostico') }}" title="Diagnóstico">🩺</a><a class="gear" href="{{ url_for('guia_page') }}" title="Guía de la serie">🗺</a><a class="gear" href="{{ url_for('series_page') }}" title="Series">📚</a><a class="gear" href="{{ url_for('ajustes') }}" title="Ajustes">⚙</a></span></div>
 <div class="wrap">
 {% for m in get_flashed_messages() %}<div class="flash">{{ m }}</div>{% endfor %}
 {% block body %}{% endblock %}</div>

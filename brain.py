@@ -74,7 +74,7 @@ def autopsy(row):
 def autopsy_parts(limit=10):
     """Para el generador: las líneas reales donde se fue (o se quedó) la gente en los últimos vídeos con curva."""
     fugas, holds, hooks = [], [], []
-    for r in insights.rows()[:60]:
+    for r in insights.sin_duplicados([x for x in insights.rows() if insights.curve_state(x) == "verificada"])[:60]:
         a = autopsy(r)
         if not a:
             continue
@@ -110,10 +110,12 @@ def _script_lines(script):
 def piece_bank():
     """Dilemas (por comentarios), trucos (por guardados) y cierres (por vídeo visto entero) de los vídeos publicados."""
     dil, tru, cie = [], [], []
-    for r in insights.rows():
-        ls, m = _script_lines(r.get("script")), r["m"]
+    obj = db.get_settings()
+    for r in insights.sin_duplicados(insights.rows()):
+        ls, m = [f"L{l['n']:02d} {l.get('speaker') or ''}: {l['text']}" for l in analyzer.parse_script(r.get("script") or "")], r["m"]
         if not ls:
             continue
+        dur = r.get("ep_duration") or (r.get("features") or {}).get("duration_s") or 0
         if m.get("comment_rate") is not None:
             dil.append((m["comment_rate"], ls[-1]))
         ll = ((r.get("features") or {}).get("ai") or {}).get("lesson_lines")
@@ -122,7 +124,7 @@ def piece_bank():
             txt = " / ".join(l["text"] for l in parsed if ll[0] <= l["n"] <= ll[1])
             if txt:
                 tru.append((m["save_rate"], txt))
-        if m.get("full_watch_pct") is not None and len(ls) >= 4:
+        if m.get("full_watch_pct") is not None and len(ls) >= 4 and obj["duration_min"] - 12 <= dur <= obj["duration_max"] + 12:      # el % completo solo se compara entre duraciones parecidas
             cie.append((m["full_watch_pct"], " / ".join(ls[-3:])))
     blocks = []
     for name, unit, items, hint in (("DILEMAS", "% de comentarios", dil, "copia cómo plantean la elección"),
@@ -304,8 +306,19 @@ def title_examples():
 
 
 # ---------- receta: lo mejor de cada vídeo, tramo a tramo ----------
-SEGMENTS = [("gancho", "GANCHO (0-5 s)", 0, 5), ("arranque", "ARRANQUE (5-20 s)", 5, 20),
-            ("medio", "TRAMO MEDIO (20-45 s)", 20, 45), ("final", "FINAL (45 s al cierre)", 45, None)]
+SEGMENTS = [("gancho", "GANCHO (0-5 s)"), ("arranque", "ARRANQUE (5-20 s)"),
+            ("medio", "TRAMO MEDIO (del s 20 hasta 20 s antes del final)"), ("final", "FINAL (últimos 20 s)")]
+
+
+def _bounds(key, dur):
+    """Tramos comparables entre vídeos de distinta duración: el medio y el final se miden respecto al final real."""
+    if key == "gancho":
+        return 0, 5
+    if key == "arranque":
+        return (5, 20) if dur >= 30 else None
+    if key == "medio":
+        return (20, dur - 20) if dur >= 50 else None
+    return (dur - 20, dur - 1) if dur >= 45 else None
 
 
 def _medido(points, t, tol=2):
@@ -329,49 +342,48 @@ def _seg_text(row, a, b):
 
 def recipe(series_id=None):
     """Para cada tramo del vídeo, qué vídeo real retuvo mejor (y cuál peor) y con qué líneas. Sale solo de los datos."""
-    rows = []
+    todos = []
     for r in insights.rows():
         pts, dur = r.get("retention") or [], r.get("ep_duration") or (r.get("features") or {}).get("duration_s")
         if len(pts) >= 4 and dur and (r.get("script") or "").strip() and insights.curve_state(r) == "verificada":
-            rows.append(r)      # solo curvas que cuadran con el tiempo medio visto de TikTok
-    own = [r for r in rows if series_id is not None and r["series_id"] == series_id]
-    todos = rows
-    # la fórmula se busca en TODOS los vídeos, sean de la serie que sean
+            todos.append(r)      # solo curvas verificadas; la fórmula se busca en TODOS los vídeos, de cualquier serie
+    todos = insights.sin_duplicados(todos)
     if len(todos) < 2:
         return {"n": len(todos), "segments": []}
     names = {x["id"]: x["name"] for x in db.query("SELECT id, name FROM series")}
     segs = []
-    for key, label, a, b in SEGMENTS:
+    for key, label in SEGMENTS:
         scored = []
         for r in todos:
             dur = r.get("ep_duration") or (r.get("features") or {}).get("duration_s")
-            ra, rb = (100.0 if a == 0 else _ret(r["retention"], a)), _ret(r["retention"], (dur - 1) if b is None else b)
-            if not ra or rb is None or not _medido(r["retention"], a) or not _medido(r["retention"], (dur - 1) if b is None else b):
+            ab = _bounds(key, dur)
+            if not ab:
+                continue
+            a, b = ab
+            ra, rb = (100.0 if a == 0 else _ret(r["retention"], a)), _ret(r["retention"], b)
+            if not ra or rb is None or not _medido(r["retention"], a) or not _medido(r["retention"], b):
                 continue        # sin puntos reales en los bordes del tramo, no se compara
             if a == 0 and not _inicio_medido(r["retention"]):
                 continue
-            if b is None and (dur - 1) - a < 8:
-                continue        # el vídeo casi no tiene ese tramo (p. ej. un vídeo de 46 s no tiene «final»)
             keep = rb / ra * 100
+            if key == "medio":      # tramo de longitud distinta en cada vídeo: se compara lo que conserva por cada 10 s
+                keep = (rb / ra) ** (10.0 / (b - a)) * 100
             lines = _seg_text(r, a, b)
             if lines:
                 scored.append({"keep": keep, "title": r["title"], "id": r["id"], "views": r.get("views"), "lines": lines,
                                "own": series_id is not None and r["series_id"] == series_id, "serie": names.get(r["series_id"], "")})
         if len(scored) < 2:
             continue
+        unit = "% cada 10 s" if key == "medio" else "%"
+        avg = sum(x["keep"] for x in scored) / len(scored)
+        peor = min(scored, key=lambda x: x["keep"])
         vs = sorted(x["views"] for x in scored if x["views"])
+        pool = scored
         if len(vs) >= 4:      # el modelo sale de los vídeos que TikTok sí empujó (mitad alta de vistas): retener a poca gente no cuenta
-            corte = vs[len(vs) // 2]
-            fuertes = [x for x in scored if (x["views"] or 0) >= corte]
-            flojos = [x for x in scored if (x["views"] or 0) < corte]
-            fuertes.sort(key=lambda x: -x["keep"]); flojos.sort(key=lambda x: -x["keep"])
-            scored_all = sorted(scored, key=lambda x: -x["keep"])
-            segs.append({"key": key, "label": label, "best": fuertes[0], "second": fuertes[1] if len(fuertes) > 2 else None,
-                         "worst": scored_all[-1], "n": len(scored), "avg": sum(x["keep"] for x in scored) / len(scored), "corte": corte})
-            continue
-        scored.sort(key=lambda x: -x["keep"])
-        segs.append({"key": key, "label": label, "best": scored[0], "second": scored[1] if len(scored) > 3 else None,
-                     "worst": scored[-1], "n": len(scored), "avg": sum(x["keep"] for x in scored) / len(scored)})
+            pool = [x for x in scored if (x["views"] or 0) >= vs[len(vs) // 2]]
+        pool = sorted(pool, key=lambda x: -x["keep"])
+        segs.append({"key": key, "label": label, "best": pool[0], "second": pool[1] if len(pool) > 2 else None,
+                     "worst": peor, "n": len(scored), "avg": avg, "unit": unit})
     return {"n": len(todos), "segments": segs}
 
 
@@ -386,7 +398,7 @@ def recipe_parts(series_id=None):
         b, w = s["best"], s["worst"]
         if not b.get("own") and series_id is not None:
             out += f"\n\n(El tramo siguiente sale de otra serie, «{b.get('serie', '')}»: copia SOLO la forma —quién abre, tipo y longitud de frase—; ni sus personajes ni su historia.)"
-        out += (f"\n\n{s['label']} · mejor: «{b['title'][:70]}» (conserva el {b['keep']:.0f} %; media {s['avg']:.0f} %{'; ' + format(int(b['views']), ',').replace(',', '.') + ' vistas' if b.get('views') else ''})\n" + "\n".join(b["lines"][:9]))
+        out += (f"\n\n{s['label']} · mejor: «{b['title'][:70]}» (conserva el {b['keep']:.0f} {s.get('unit', '%')}; media {s['avg']:.0f} %{'; ' + format(int(b['views']), ',').replace(',', '.') + ' vistas' if b.get('views') else ''})\n" + "\n".join(b["lines"][:9]))
         if s.get("second"):
             out += f"\n  También funcionó: «{s['second']['title'][:60]}» ({s['second']['keep']:.0f} %): " + " / ".join(s["second"]["lines"][:3])[:420]
         out += f"\n  El que más perdió aquí: «{w['title'][:60]}» ({w['keep']:.0f} %): " + " / ".join(w["lines"][:4])[:480]

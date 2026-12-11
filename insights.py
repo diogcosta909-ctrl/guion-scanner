@@ -1,3 +1,4 @@
+import re
 import math
 import statistics
 from zoneinfo import ZoneInfo
@@ -272,6 +273,31 @@ def curve_state(r):
         return "verificada"
     dur = r.get("ep_duration") or (r.get("features") or {}).get("duration_s")
     return "verificada" if (dur and r.get("avg_watch_s")) else "sin_verificar"
+
+
+def sin_duplicados(data):
+    """Un solo episodio por título (el que tiene más datos): los duplicados no deben contar dos veces."""
+    best = {}
+    for r in data:
+        k = " ".join(re.sub(r"[^a-z0-9áéíóúñü ]+", " ", (r.get("title") or "").lower()).split()[:9]) or f"id{r['id']}"
+        peso = (len(r.get("retention") or []) > 0, r.get("views") or 0, bool(r.get("tiktok_id")), r["id"])
+        if k not in best or peso > best[k][0]:
+            best[k] = (peso, r)
+    keep = {v[1]["id"] for v in best.values()}
+    return [r for r in data if r["id"] in keep]
+
+
+def measured_wps(data=None):
+    """Palabras por segundo reales de tu voz: mediana de guion/duración en los vídeos con curva exacta. None si hay pocos."""
+    vals = []
+    for r in sin_duplicados(data if data is not None else rows()):
+        dur, n = r.get("ep_duration"), (r.get("features") or {}).get("n_words")
+        if r.get("ret_src") == "tiktok" and dur and dur >= 30 and n and n >= 60:
+            vals.append(n / dur)
+    if len(vals) < 10:
+        return None
+    vals.sort()
+    return round(vals[len(vals) // 2], 2)
 
 
 def missing(r):

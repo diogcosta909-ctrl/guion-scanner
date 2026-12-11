@@ -67,7 +67,8 @@ Responde SOLO con un JSON:
 
 
 def signature(r):
-    return "v3:" + "".join(str(int(x)) for x in (
+    # «x» al final = curva exacta de TikTok Studio: los estudios hechos con la curva leída de capturas se rehacen
+    return ("v4x:" if r.get("ret_src") == "tiktok" else "v4:") + "".join(str(int(x)) for x in (
         bool((r.get("script") or "").strip()), r.get("views") is not None, r.get("avg_watch_s") is not None,
         r.get("full_watch_pct") is not None, len(r.get("retention") or []) >= 3, r.get("fyp_pct") is not None))
 

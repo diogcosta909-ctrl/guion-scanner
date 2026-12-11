@@ -199,38 +199,45 @@ def _set(eid, status, data=None, error=None, paso=None):
              (eid, status, db.json_(data) if data is not None else None, error, paso))
 
 
+def _finish(eid, ep, ret, dur, words, cuts, frames):
+    """Parte común: coloca las líneas, describe la imagen, mide y analiza. Devuelve los datos del desglose."""
+    lines, cov = align(ep["script"], words, dur)
+    _set(eid, "proceso", paso="imagen")
+    planos = describe_frames(frames) if frames else []
+    m = measures(lines, words, cuts, dur)
+    m["guion_casado_pct"] = round(cov * 100)
+    _set(eid, "proceso", paso="análisis")
+    try:
+        an = analyse(ep, lines, cuts, planos, m, ret)
+    except Exception as exc:
+        an = {"resumen": f"No pude redactar el análisis: {str(exc)[:160]}", "primeros_5s": "", "fugas": [], "sostiene": [], "imagen": "", "cambios": []}
+    fiable = cov >= 0.6 and len(lines) >= 3
+    data = {"lines": lines if fiable else [], "lines_all": lines, "words": [[w["text"], round(w["start"], 2), round(w["end"], 2)] for w in words],
+            "cuts": cuts, "planos": planos, "medidas": m, "analisis": an, "fiable": fiable,
+            "transcripcion": " ".join(w["text"] for w in words)[:4000]}
+    _set(eid, "ok", data=data)
+    if not ep["duration_s"] or abs(ep["duration_s"] - dur) > 2:
+        db.query("UPDATE episodes SET duration_s = %s WHERE id = %s", (int(round(dur)), eid))
+    return data
+
+
+def _ret_of(eid):
+    row = next((r for r in insights.rows() if r["id"] == eid), None) or {}
+    return row.get("retention") or []
+
+
 def process(eid, path):
     """Hace el desglose completo de un mp4 ya guardado en disco y lo deja en la tabla breakdowns."""
     tmp = tempfile.mkdtemp(prefix="desg_")
     try:
         ep = db.query("SELECT id, title, script, duration_s FROM episodes WHERE id = %s", (eid,), one=True)
-        row = next((r for r in insights.rows() if r["id"] == eid), None) or {}
-        ret = row.get("retention") or []
         _set(eid, "proceso", paso="audio")
         dur = duration(path)
         if not dur:
             raise RuntimeError("no pude leer el vídeo (¿es un mp4?)")
         mp3 = os.path.join(tmp, "a.mp3")
         words = transcribe(mp3) if extract_audio(path, mp3) else []
-        lines, cov = align(ep["script"], words, dur)
-        _set(eid, "proceso", paso="imagen")
-        cuts = scene_cuts(path)
-        frames = extract_frames(path, tmp)
-        planos = describe_frames(frames) if frames else []
-        m = measures(lines, words, cuts, dur)
-        m["guion_casado_pct"] = round(cov * 100)
-        _set(eid, "proceso", paso="análisis")
-        try:
-            an = analyse(ep, lines, cuts, planos, m, ret)
-        except Exception as exc:
-            an = {"resumen": f"No pude redactar el análisis: {str(exc)[:160]}", "primeros_5s": "", "fugas": [], "sostiene": [], "imagen": "", "cambios": []}
-        fiable = cov >= 0.6 and len(lines) >= 3
-        data = {"lines": lines if fiable else [], "lines_all": lines, "words": [[w["text"], round(w["start"], 2), round(w["end"], 2)] for w in words],
-                "cuts": cuts, "planos": planos, "medidas": m, "analisis": an, "fiable": fiable,
-                "transcripcion": " ".join(w["text"] for w in words)[:4000]}
-        _set(eid, "ok", data=data)
-        if not ep["duration_s"] or abs(ep["duration_s"] - dur) > 2:
-            db.query("UPDATE episodes SET duration_s = %s WHERE id = %s", (int(round(dur)), eid))
+        _finish(eid, ep, _ret_of(eid), dur, words, scene_cuts(path), extract_frames(path, tmp))
     except Exception as exc:
         _set(eid, "error", error=str(exc)[:400])
     finally:
@@ -240,15 +247,130 @@ def process(eid, path):
                     os.remove(os.path.join(root, f))
                 except OSError:
                     pass
-        for p in (path,):
+        for p in (path, tmp):
             try:
-                os.remove(p)
+                os.remove(p) if os.path.isfile(p) else os.rmdir(p)
             except OSError:
                 pass
-        try:
-            os.rmdir(tmp)
-        except OSError:
-            pass
+
+
+# ---------- paquetes preparados en el repo (audio + fotogramas de los vídeos ya montados) ----------
+PKG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "desglose")
+
+
+def packages():
+    out = []
+    if os.path.isdir(PKG_DIR):
+        for slug in sorted(os.listdir(PKG_DIR)):
+            mp = os.path.join(PKG_DIR, slug, "meta.json")
+            if os.path.exists(mp):
+                with open(mp) as fh:
+                    out.append({"slug": slug, **json.load(fh)})
+    return out
+
+
+def pkg_state():
+    return db.get_settings().get("desg_pkgs") or {}
+
+
+def _pkg_set(slug, **kw):
+    st = pkg_state()
+    st[slug] = {**st.get(slug, {}), **kw}
+    db.save_settings({"desg_pkgs": st})
+
+
+def _pkg_frames(slug):
+    d, out = os.path.join(PKG_DIR, slug), []
+    for name in sorted(os.listdir(d)):
+        if name.startswith("f_") and name.endswith(".jpg"):
+            with open(os.path.join(d, name), "rb") as fh:
+                out.append((int(name[2:6]) - 1, fh.read()))
+    return out[:MAX_FRAMES]
+
+
+def to_script(words):
+    """Guion aproximado a partir de la transcripción: una línea por frase y por voz. La voz que más habla es la Narradora."""
+    cuenta = {}
+    for w in words:
+        cuenta[w.get("speaker")] = cuenta.get(w.get("speaker"), 0) + 1
+    orden = [k for k, _ in sorted(cuenta.items(), key=lambda x: -x[1])]
+    nombre = {k: ("Narradora" if i == 0 else f"Voz {i + 1}") for i, k in enumerate(orden)}
+    lines, cur, who = [], [], None
+    for w in words:
+        if cur and (w.get("speaker") != who or re.search(r"[.!?…]$", cur[-1]) and len(cur) >= 4):
+            lines.append((who, " ".join(cur)))
+            cur = []
+        who = w.get("speaker")
+        cur.append(w["text"])
+    if cur:
+        lines.append((who, " ".join(cur)))
+    return "\n".join(f"L{i:02d} {nombre.get(k, 'Narradora')}: {t}" for i, (k, t) in enumerate(lines, 1))
+
+
+def match_episode(words, dur):
+    """El episodio cuyo guion es el que se oye en el audio. None si ninguno coincide con claridad."""
+    best = []
+    for r in insights.rows():
+        if not (r.get("script") or "").strip():
+            continue
+        _, cov = align(r["script"], words, dur)
+        d = r.get("ep_duration")
+        best.append((cov, -abs((d or dur) - dur), r["id"]))
+    best.sort(reverse=True)
+    if not best or best[0][0] < 0.6:
+        return None, (best[0][0] if best else 0.0)
+    iguales = [b for b in best if best[0][0] - b[0] < 0.08]      # duplicados del mismo guion: gana el de duración más parecida
+    return max(iguales, key=lambda b: (b[1], b[0]))[2], best[0][0]
+
+
+def process_package(slug, eid=None, usar_transcripcion=False):
+    meta = next((p for p in packages() if p["slug"] == slug), None)
+    if not meta:
+        return
+    try:
+        _pkg_set(slug, status="proceso", error=None)
+        words = transcribe(os.path.join(PKG_DIR, slug, "audio.mp3"))
+        cov = None
+        if eid is None:
+            eid, cov = match_episode(words, meta["dur"])
+        if eid is None:
+            _pkg_set(slug, status="sin_episodio", cov=round((cov or 0) * 100), texto=" ".join(w["text"] for w in words)[:300])
+            return
+        ep = db.query("SELECT id, title, script, duration_s FROM episodes WHERE id = %s", (eid,), one=True)
+        if usar_transcripcion and not (ep["script"] or "").strip():
+            db.query("UPDATE episodes SET script = %s WHERE id = %s", (to_script(words), eid))
+            ep = db.query("SELECT id, title, script, duration_s FROM episodes WHERE id = %s", (eid,), one=True)
+        prev = get(eid)
+        if prev and prev["status"] == "ok" and ep["duration_s"] and abs(((prev["data"] or {}).get("medidas") or {}).get("duracion", 0) - ep["duration_s"]) <= abs(meta["dur"] - ep["duration_s"]):
+            _pkg_set(slug, status="duplicado", eid=eid, titulo=ep["title"][:70])      # otra versión del mismo vídeo ya está desglosada y se parece más al publicado
+            return
+        data = _finish(eid, ep, _ret_of(eid), meta["dur"], words, meta.get("cuts") or [], _pkg_frames(slug))
+        _pkg_set(slug, status="ok", eid=eid, titulo=ep["title"][:70], cov=data["medidas"]["guion_casado_pct"])
+    except Exception as exc:
+        if eid:
+            _set(eid, "error", error=str(exc)[:400])
+        _pkg_set(slug, status="error", error=str(exc)[:300])
+
+
+_job_lock = threading.Lock()
+
+
+def run_packages(slugs):
+    if not _job_lock.acquire(blocking=False):
+        return
+    try:
+        db.save_settings({"desg_job": {"running": True, "total": len(slugs), "done": 0}})
+        for i, slug in enumerate(slugs, 1):
+            process_package(slug)
+            db.save_settings({"desg_job": {"running": True, "total": len(slugs), "done": i}})
+    finally:
+        db.save_settings({"desg_job": {"running": False, "total": len(slugs), "done": len(slugs)}})
+        _job_lock.release()
+
+
+def pending_packages():
+    st = pkg_state()
+    return [p["slug"] for p in packages() if st.get(p["slug"], {}).get("status") not in ("ok", "sin_episodio", "duplicado")]
 
 
 def start(eid, blob):

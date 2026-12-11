@@ -323,6 +323,43 @@ def episodio(eid):
                            series=_series_names(), ep_missing=insights.missing(next((r for r in insights.rows() if r["id"] == eid), {})), sc=study.counts())
 
 
+@app.get("/desgloses")
+def desgloses():
+    st, job = desglose.pkg_state(), db.get_settings().get("desg_job") or {}
+    pk = [{**p, **st.get(p["slug"], {})} for p in desglose.packages()]
+    eps = sorted(insights.rows(), key=lambda e: (e["series"], e["title"]))
+    hechos = {b["episode_id"] for b in db.query("SELECT episode_id FROM breakdowns WHERE status = 'ok'")}
+    return render_template("desgloses.html", pk=pk, job=job, pend=len(desglose.pending_packages()), eps=[e for e in eps if e["id"] not in hechos],
+                           clave=bool(os.environ.get("ELEVENLABS_API_KEY")))
+
+
+@app.post("/desgloses/procesar")
+def desgloses_procesar():
+    slugs = desglose.pending_packages()
+    if (db.get_settings().get("desg_job") or {}).get("running"):
+        flash("Ya hay un lote en marcha.")
+    elif not os.environ.get("ELEVENLABS_API_KEY"):
+        flash("Falta la variable ELEVENLABS_API_KEY en Railway.")
+    elif not slugs:
+        flash("No queda ningún vídeo por desglosar.")
+    else:
+        n = request.form.get("n", type=int)
+        threading.Thread(target=desglose.run_packages, args=(slugs[:n] if n else slugs,), daemon=True).start()
+        flash(f"Desglosando {len(slugs[:n] if n else slugs)} vídeos. Tarda 1-2 minutos por vídeo; no sincronices ni redespliegues mientras tanto.")
+    return redirect(url_for("desgloses"))
+
+
+@app.post("/desgloses/asignar")
+def desgloses_asignar():
+    slug, eid = request.form.get("slug") or "", request.form.get("eid", type=int)
+    if not eid or not any(p["slug"] == slug for p in desglose.packages()):
+        flash("Elige un episodio.")
+    else:
+        threading.Thread(target=desglose.process_package, args=(slug, eid, bool(request.form.get("guion"))), daemon=True).start()
+        flash("Asignado. El desglose de ese vídeo tarda 1-2 minutos.")
+    return redirect(url_for("desgloses"))
+
+
 @app.post("/e/<int:eid>/desglose")
 def desglose_subir(eid):
     ep = db.query("SELECT id, script FROM episodes WHERE id = %s", (eid,), one=True)
@@ -1304,7 +1341,7 @@ def diagnostico():
         add("aviso", "Ritmo de voz sin medir", "Hacen falta 10 vídeos con guion y curva exacta; mientras tanto se usa 2,4 palabras por segundo.")
     n_dg = db.query("SELECT count(*) AS n FROM breakdowns WHERE status = 'ok'", one=True)["n"]
     add("ok" if n_dg >= 5 else "aviso", f"{n_dg} vídeos desglosados (audio e imagen)",
-        "Con el vídeo desglosado, la autopsia y la receta usan el segundo real de cada línea en vez de estimarlo. Sube el mp4 en la ficha de cada episodio, empezando por los más vistos.")
+        f"Con el vídeo desglosado, la autopsia y la receta usan el segundo real de cada línea en vez de estimarlo. Hay {len(desglose.pending_packages())} vídeos preparados por desglosar en la página 🎞 Desglose de vídeos.")
     pend = st.get("exactas_pend") or []
     if pend:
         add("aviso", f"{len(pend)} curvas exactas sin episodio", "Leídas de TikTok pero sin asignar. Asígnalas en «Curvas exactas».", [{"id": None, "t": (x.get("caption") or str(x.get("tiktok_id")))[:80]} for x in pend])

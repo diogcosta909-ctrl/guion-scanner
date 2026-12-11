@@ -255,7 +255,7 @@ def curve_issues(r):
     if dur and avg and pts[-1][0] >= 0.7 * dur:
         full = [(0.0, 100.0)] + [(t, y) for t, y in pts if t > 0]
         area = sum((x1 - x0) * (y0 + y1) / 200 for (x0, y0), (x1, y1) in zip(full, full[1:]))
-        if abs(area - avg) > max(5, 0.3 * avg):
+        if not (0.55 * avg <= area <= 1.8 * avg):      # en TikTok el área y el tiempo medio no coinciden exactos (hasta ~1,5× en vídeos largos)
             out.append(f"no cuadra con el tiempo medio visto ({area:.0f} s según la curva, {avg:.0f} s según TikTok)")
     if out and r.get("ret_src") == "claude":
         out.append("fue estimada a ojo, no leída del gráfico")

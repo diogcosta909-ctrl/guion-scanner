@@ -325,14 +325,16 @@ def recipe(series_id=None):
         if len(pts) >= 4 and dur and (r.get("script") or "").strip():
             rows.append(r)
     own = [r for r in rows if series_id is not None and r["series_id"] == series_id]
-    if len(own) >= 3:      # con datos propios suficientes, la serie aprende de sí misma
+    todos = rows
+    if len(own) >= 3:      # con datos propios suficientes, la serie aprende de sí misma (menos el gancho)
         rows = own
-    if len(rows) < 2:
-        return {"n": len(rows), "segments": []}
+    if len(todos) < 2:
+        return {"n": len(todos), "segments": []}
+    names = {x["id"]: x["name"] for x in db.query("SELECT id, name FROM series")}
     segs = []
     for key, label, a, b in SEGMENTS:
         scored = []
-        for r in rows:
+        for r in (todos if a == 0 else rows):      # el gancho aprende de TODOS los vídeos; el resto, de la serie
             dur = r.get("ep_duration") or (r.get("features") or {}).get("duration_s")
             ra, rb = (100.0 if a == 0 else _ret(r["retention"], a)), _ret(r["retention"], (dur - 1) if b is None else b)
             if not ra or rb is None:
@@ -341,13 +343,13 @@ def recipe(series_id=None):
             lines = _seg_text(r, a, b)
             if lines:
                 scored.append({"keep": keep, "title": r["title"], "id": r["id"], "views": r.get("views"), "lines": lines,
-                               "own": series_id is not None and r["series_id"] == series_id})
+                               "own": series_id is not None and r["series_id"] == series_id, "serie": names.get(r["series_id"], "")})
         if len(scored) < 2:
             continue
         scored.sort(key=lambda x: -x["keep"])
         segs.append({"key": key, "label": label, "best": scored[0], "second": scored[1] if len(scored) > 3 else None,
                      "worst": scored[-1], "n": len(scored), "avg": sum(x["keep"] for x in scored) / len(scored)})
-    return {"n": len(rows), "segments": segs}
+    return {"n": len(todos), "segments": segs}
 
 
 def recipe_parts(series_id=None):
@@ -359,6 +361,8 @@ def recipe_parts(series_id=None):
            "cuánto dura cada línea, qué tipo de momento es y a qué ritmo cambia; el contenido es nuevo.")
     for s in rc["segments"]:
         b, w = s["best"], s["worst"]
+        if not b.get("own") and series_id is not None:
+            out += f"\n\n(El tramo siguiente sale de otra serie, «{b.get('serie', '')}»: copia SOLO la forma —quién abre, tipo y longitud de frase—; ni sus personajes ni su historia.)"
         out += (f"\n\n{s['label']} · mejor: «{b['title'][:70]}» (conserva el {b['keep']:.0f} %; media {s['avg']:.0f} %)\n" + "\n".join(b["lines"][:9]))
         if s.get("second"):
             out += f"\n  También funcionó: «{s['second']['title'][:60]}» ({s['second']['keep']:.0f} %): " + " / ".join(s["second"]["lines"][:3])[:420]

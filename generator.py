@@ -434,6 +434,12 @@ def _review(v, sc, others, st, repeated, gc=None):
                                     "leccion_s": t.get("lesson_s"), "lineas_leccion": ai.get("lesson_lines"), "linea_dilema": ai.get("dilema_line")},
                "conflictos_de_otras_variantes": others,
                "OBLIGATORIO": "esta variante repite la historia de otra: cambia su conflicto central" if repeated else None}
+    if st.get("libre"):
+        for k in ("giro_antes_del_s", "leccion_max_s"):
+            payload["objetivo"].pop(k, None)
+        payload["MODO_DATOS"] = ("Ignora las reglas 1 y 2 y cualquier umbral de segundos: no muevas el giro ni recortes la lección por tiempo, "
+                                 "y no comentes dónde cae el giro. No cambies quién abre ni el ritmo de turnos del guion: salen de los vídeos reales que mejor retuvieron. "
+                                 "Arregla solo la duración, el relleno y lo que figure en «checklist_que_falla».")
     if (st.get("cierre") or "dilema") != "dilema":
         payload["CIERRE"] = {"pregunta": "sin votación: la última línea es una pregunta abierta para comentarios; closing = []",
                              "seco": "CORTE EN SECO: la última línea se corta en plena tensión, a mitad de acción o de frase, 12 palabras máx., sin pregunta ni «continuará»; el misterio NO se resuelve en esta parte (es correcto, no lo señales como problema); closing = []",

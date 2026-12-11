@@ -350,7 +350,7 @@ def recipe(series_id=None):
                 continue        # sin puntos reales en los bordes del tramo, no se compara
             if a == 0 and not _inicio_medido(r["retention"]):
                 continue
-            if ((dur - 1) if b is None else b) - a < 8:
+            if b is None and (dur - 1) - a < 8:
                 continue        # el vídeo casi no tiene ese tramo (p. ej. un vídeo de 46 s no tiene «final»)
             keep = rb / ra * 100
             lines = _seg_text(r, a, b)

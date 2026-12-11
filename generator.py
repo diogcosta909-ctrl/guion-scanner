@@ -157,6 +157,8 @@ def build_prompt(series_id, idea, n, st, dia=None):
         ctxg = guia.day_context(gtxt, dia)
         if ctxg:
             guide_mode = True
+            if "corte en seco" in _norm(ctxg.split("Dilema:")[1][:80] if "Dilema:" in ctxg else ""):
+                parts.append(creator_patron())
             parts.append(f"En el campo title usa «{ctxg.split()[0]} {dia} · título», sin «de N».")
             parts.append(f"GUÍA DE LA SERIE (ya corregida). El día {dia} está YA DECIDIDO y es LEY: misma historia, mismo lugar, mismo truco, mismas palabras escritas, "
                          "mismos personajes y exactamente el mismo dilema (las dos opciones del cierre = las de la guía). Solo eliges CÓMO se cuenta: gancho, orden, gags y frases. "
@@ -224,6 +226,12 @@ def score_variant(script, st):
         if cierre == "pregunta" and lines:
             checks.append({"label": "Cierra con pregunta para comentarios", "ok": "?" in last, "value": ""})
         if cierre == "seco" and lines:
+            raw_ = [l.strip() for l in str(script).splitlines() if l.strip()]
+            run = best = 0
+            for l in raw_:
+                run = run + 1 if re.match(r"^L\d+\s+Narrador", l) else 0
+                best = max(best, run)
+            checks.append({"label": "Diálogo: la narradora no encadena más de 2 líneas", "ok": best <= 2, "value": f"máx. {best} seguidas"})
             for c_ in checks:
                 if c_["label"].startswith("Abre un misterio"):
                     c_["label"] = "Abre un misterio (queda abierto para la parte siguiente)"
@@ -250,8 +258,14 @@ AUDITS = {
     "Episodio": "Eres el auditor del EPISODIO. Recibes el guion de un día y la ficha de ese día en la guía. Comprueba SOLO que el guion cuenta ESA historia: mismo lugar, mismo truco, lo que escribe Mateo, los mismos personajes y la misma situación, y que no resuelve lo que la ficha deja abierto." + _AUD_END,
     "Regla": "Eres el auditor de REGLAS. Recibes el guion y las reglas fijas de la serie. Comprueba SOLO que el guion cumple cada regla aplicable (esqueleto y quién habla en cada línea, fotograma 0, problema dicho antes del segundo 2, grito de revelación entre el 55 y el 62 % del vídeo, edad y papel de cada personaje, quién narra)." + _AUD_END,
     "Prohibido": "Eres el auditor de PROHIBIDO. Recibes el guion, la lista de lo prohibido y los días siguientes. Comprueba SOLO que el guion no hace, dice ni insinúa nada de la lista, y que no REVELA ni adelanta nada de los días siguientes." + _AUD_END,
+    "Ritmo": "Eres el auditor de RITMO de una novela por partes. Recibes el guion y el patrón que debe cumplir. Comprueba SOLO: (1) L01 es una acción o un golpe concreto, no una descripción; (2) en L01-L02 queda dicho qué está en juego con algo concreto (cifra, plazo, prohibición o amenaza); (3) pasa algo nuevo (otro lugar, otro hecho) al menos cada 12 s y no hay ninguna escena de preparación; (4) hay un premio emocional hacia la mitad; (5) en el último cuarto se planta un segundo misterio antes del corte." + _AUD_END,
     "Historia": "Eres el auditor de HISTORIA. Recibes el guion, de qué va la serie y su arco, los días anteriores y los siguientes. Comprueba SOLO que el guion encaja en el punto del arco que le toca, que es coherente con los días anteriores y que no INVENTA hechos importantes (secretos, motivos, promesas, emociones nuevas grandes) que no estén en la guía." + _AUD_END,
 }
+
+
+def creator_patron():
+    import creator
+    return creator.PATRON
 
 
 def _norm(s):
@@ -273,6 +287,7 @@ def _guide_ctx(series_id, dia):
     parsed = next((p for p in guia.parse(g)[1] if p["dia"] == dia), {"campos": []})
     return {"dia": dia, "texto": cur["texto"], "campos": {k.strip().lower(): v for k, v in parsed["campos"]}, "reglas": gp["reglas"],
             "prohibido": gp["prohibido"], "historia": gp["historia"], "votos": _winners(series_id, dia),
+            "drama": "corte en seco" in _norm(next((v for k, v in parsed["campos"] if k.strip().lower() == "dilema"), "")),
             "previos": [d["texto"][:1200] for d in days if dia - 2 <= d["dia"] < dia],
             "siguientes": [d["texto"][:700] for d in days if dia < d["dia"] <= dia + 3]}
 
@@ -313,6 +328,7 @@ def _audit_one(kind, v, gc):
            "Regla": {"reglas_fijas": gc["reglas"][:7000], "ficha_del_dia_PERMITIDO": gc["texto"]},
            "Prohibido": {"lo_prohibido": gc["prohibido"], "dias_siguientes": gc["siguientes"],
                          "ficha_del_dia_PERMITIDO": gc["texto"], "dias_anteriores_YA_PUBLICO": gc["previos"]},
+           "Ritmo": {"patron": creator_patron(), "ficha_del_dia": gc["texto"]},
            "Historia": {"de_que_va_la_serie": gc["historia"], "votaciones_ya_decididas": gc.get("votos") or "(sin datos)", "dias_anteriores": gc["previos"], "dias_siguientes": gc["siguientes"],
                         "ficha_del_dia": gc["texto"]}}[kind]
     res = analyzer._ask(AUDITS[kind], json.dumps({**base, **ctx}, ensure_ascii=False), max_tokens=1200, model=GEN_MODEL, extra=guia.NO_THINK)
@@ -321,7 +337,7 @@ def _audit_one(kind, v, gc):
 
 def _audit(v, gc):
     """Consulta cada parte de la serie por separado (una llamada corta por parte, en paralelo)."""
-    kinds = [k for k in AUDITS if k == "Episodio" or (k == "Regla" and gc["reglas"]) or (k == "Prohibido" and gc["prohibido"]) or (k == "Historia" and gc["historia"])]
+    kinds = [k for k in AUDITS if k == "Episodio" or (k == "Ritmo" and gc.get("drama")) or (k == "Regla" and gc["reglas"]) or (k == "Prohibido" and gc["prohibido"]) or (k == "Historia" and gc["historia"])]
     out, errs = [], []
     with ThreadPoolExecutor(max_workers=len(kinds)) as pool:
         futs = {k: pool.submit(_audit_one, k, v, gc) for k in kinds}

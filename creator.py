@@ -13,6 +13,15 @@ import guia
 STALE_S = 300
 BATCH = 4
 
+PATRON = """PATRÓN DE NOVELA VIRAL POR PARTES (sale de estudiar las que más retienen; aplícalo SIEMPRE, adaptado al tono de la cuenta):
+1. Segundo 0: una ACCIÓN concreta y chocante que se entiende sin sonido ni contexto (alguien hace algo a alguien), nunca una descripción ni una escena de preparación.
+2. Antes del segundo 4 (L01-L02) queda dicho QUÉ ESTÁ EN JUEGO con algo concreto: una cifra, un plazo, una prohibición o una amenaza («si no…, pierde…»).
+3. Cada parte pasa por 3 o 4 LUGARES o situaciones distintas: algo nuevo cada 10-12 s. Ninguna escena dura más de 15 s y no existe la «preparación».
+4. PREMIO a mitad de la parte (40-55 %): una revelación, una transformación o un momento que emociona; quien aguantó cobra algo.
+5. El dato central (la cifra, el plazo, el objeto) se repite 3 o 4 veces como ancla.
+6. Mucho DIÁLOGO en ping-pong y poca narradora: la narradora nunca encadena más de 2 líneas; un toque de humor o ternura en cada escena.
+7. En los últimos 15 s se planta un SEGUNDO misterio, distinto del principal, y se corta en seco en plena frase."""
+
 BIBLE_SYSTEM = """Eres showrunner de series dramáticas en vídeos cortos verticales (TikTok), del tipo novela por capítulos que la gente sigue día a día.
 Vas a diseñar una serie CERRADA de N episodios SIN dilemas ni votaciones: engancha por la historia, por los personajes y porque cada parte SE CORTA EN SECO en el momento de máxima tensión (a mitad de una acción o de una frase), para que la gente lo vea entero y busque la parte siguiente. Las partes se publican una a una: cada parte se entiende con una sola frase de contexto al empezar, sin «en el capítulo anterior».
 Tiene que encajar con el estilo de la cuenta que recibes (su público, su tono, lo que le funciona y lo que no): adapta el drama a ese estilo, no lo cambies.
@@ -22,15 +31,19 @@ Responde SOLO con un JSON:
 "reglas":["8-12 reglas de formato y ritmo: duración, quién narra, gancho en L01 en voz de la narradora (el golpe, 14 palabras máx.), cada cuántos segundos pasa algo, giro, corte en seco al final de cada parte (sin pregunta al público, sin despedida y sin «continuará»), final de la serie"],
 "prohibido":["8-12 cosas que no pueden pasar: revelar el secreto antes del episodio que toca, resolver antes de tiempo, dilemas o votaciones, relleno, palabras o recursos que esta cuenta evita…"],
 "arco":[{"dia":1,"titulo":"…","resumen":"qué pasa en 1-2 frases","avance":"qué pieza nueva de la historia se revela","cliffhanger":"con qué se queda la gente"}]}
+Aplica a la serie y a cada entrada del arco el PATRÓN DE NOVELA VIRAL que recibes.
 El arco tiene EXACTAMENTE N entradas. Cada episodio revela algo nuevo y sube la tensión; la última parte lo paga todo y cierra cálido (es la única que no se corta en seco). Nada de relleno ni de capítulos que se parezcan."""
 
 DAYS_SYSTEM = """Eres el guionista jefe de una serie dramática cerrada en vídeos cortos. Recibes la biblia de la serie, el arco completo y los episodios que tienes que desarrollar.
 Escribe la FICHA de cada uno (no el guion): lo justo para que otro guionista escriba el capítulo sin inventar nada.
 Responde SOLO con un JSON {"dias":[{"dia":N,"titulo":"…","gancho":"la primera frase (L01) en voz de la narradora: el golpe, 14 palabras máx., se entiende sin haber visto nada",
-"fotograma_0":"qué se ve en el segundo 0","que_pasa":"la escena completa en 3-5 frases, con lugar, personajes y acciones concretas",
-"giro":"el momento que lo cambia todo en este capítulo y hacia qué segundo cae","momento_tierno":"un gesto pequeño y concreto",
+"fotograma_0":"la ACCIÓN chocante que se ve en el segundo 0","en_juego":"qué está en juego en esta parte, con la cifra, plazo o prohibición concreta que se dice en L01-L02",
+"escenarios":"los 3 o 4 lugares o situaciones por los que pasa la parte, en orden y con el segundo aproximado de cada cambio",
+"que_pasa":"lo que ocurre en cada escenario, con personajes y acciones concretas (sin escenas de preparación)",
+"premio":"el premio de mitad de parte (40-55 %): la revelación o momento que emociona","giro":"el momento que lo cambia todo en este capítulo y hacia qué segundo cae",
+"momento_tierno":"un gesto pequeño y concreto","segundo_misterio":"el misterio nuevo que se planta en los últimos 15 s, distinto del principal",
 "cierre":"CORTE EN SECO: la última línea exacta en la que se corta el vídeo, en plena tensión, a mitad de acción o de frase (ej.: «Abrió el sobre y dentro había…»); sin pregunta al público","engancha":"cómo conecta con el capítulo siguiente"}]}
-Respeta el arco y lo prohibido; no adelantes nada de capítulos posteriores; cada lugar y cada gesto, distintos de los demás capítulos."""
+Aplica el PATRÓN DE NOVELA VIRAL que recibes en cada ficha. Respeta el arco y lo prohibido; no adelantes nada de capítulos posteriores; cada lugar y cada gesto, distintos de los demás capítulos."""
 
 
 def status():
@@ -64,8 +77,9 @@ def _account_style():
 
 def _ficha(d):
     rows = [f"Parte {d['dia']} — {str(d.get('titulo') or '').strip()}"]
-    for key, label in (("gancho", "Gancho (L01)"), ("fotograma_0", "Fotograma 0"), ("que_pasa", "Qué pasa"), ("giro", "Giro"),
-                       ("momento_tierno", "Momento tierno"), ("cierre", "Cierre (corte en seco)" if not d.get("ultimo") else "Cierre (final de la serie)")):
+    for key, label in (("gancho", "Gancho (L01)"), ("fotograma_0", "Fotograma 0"), ("en_juego", "En juego"), ("escenarios", "Escenarios"),
+                       ("que_pasa", "Qué pasa"), ("premio", "Premio a mitad"), ("giro", "Giro"),
+                       ("momento_tierno", "Momento tierno"), ("segundo_misterio", "Segundo misterio"), ("cierre", "Cierre (corte en seco)" if not d.get("ultimo") else "Cierre (final de la serie)")):
         if str(d.get(key) or "").strip():
             rows.append(f"{label}: {str(d[key]).strip()}")
     rows.append("Dilema: sin votación (final de la serie: cierra cálido y completo)" if d.get("ultimo") else "Dilema: sin votación (corte en seco)")
@@ -77,7 +91,7 @@ def build(idea, n, tono, st):
     lo, hi = st["duration_min"], st["duration_max"]
     style = _account_style()
     brief = (f"N = {n} episodios.\nIDEA DEL CREADOR: {idea.strip() or '(libre: propón tú la mejor historia para esta cuenta)'}\nTONO: {tono}\n"
-             f"DURACIÓN DE CADA VÍDEO: de {lo} a {hi} s.\n\nESTILO Y DATOS DE LA CUENTA:\n{style}")
+             f"DURACIÓN DE CADA VÍDEO: de {lo} a {hi} s.\n\n{PATRON}\n\nESTILO Y DATOS DE LA CUENTA:\n{style}")
     _set(step="Diseñando la historia y el arco…", done=0, total=n)
     bible = analyzer._ask(BIBLE_SYSTEM, brief, max_tokens=min(9000, 2500 + 220 * n), model=generator.GEN_MODEL, extra=guia.NO_THINK)
     arco = sorted([a for a in (bible.get("arco") or []) if isinstance(a, dict) and str(a.get("dia", "")).isdigit()], key=lambda a: int(a["dia"]))
@@ -85,7 +99,8 @@ def build(idea, n, tono, st):
         raise ValueError("La IA no devolvió el arco de episodios; vuelve a intentarlo.")
     for i, a in enumerate(arco, 1):
         a["dia"] = i
-    base = {"historia": bible.get("historia"), "reglas": bible.get("reglas"), "prohibido": bible.get("prohibido"), "arco": arco}
+    base = {"patron_de_novela_viral": PATRON, "historia": bible.get("historia"), "reglas": bible.get("reglas"),
+            "prohibido": bible.get("prohibido"), "arco": arco}
     days = {}
     for i in range(0, len(arco), BATCH):
         chunk = arco[i:i + BATCH]
@@ -134,3 +149,54 @@ def _run(name, idea, n, tono):
 def start(name, idea, n, tono):
     _set(running=True, error=None, series_id=None, name=name, step="Empezando…", done=0, total=n)
     threading.Thread(target=_run, args=(name, idea, n, tono), daemon=True).start()
+
+
+# ---------- rehacer las partes aún no publicadas con el patrón viral ----------
+def _rebuild(series_id, desde):
+    try:
+        s = db.query("SELECT name, guide, guide_story, guide_rules, guide_forbidden FROM series WHERE id = %s", (series_id,), one=True)
+        pre, days = guia.split_days(s["guide"] or "")
+        todo = [d for d in days if d["dia"] >= desde]
+        if not todo:
+            raise ValueError("No hay partes desde ese número.")
+        label = days[0]["texto"].split()[0]
+        pub = db.query("""SELECT title, script FROM episodes WHERE series_id = %s AND script <> '' ORDER BY created_at""", (series_id,))
+        extra = []
+        for fn in (brain.autopsy_parts, generator.hook_bank):
+            try:
+                extra.extend(fn())
+            except Exception:
+                pass
+        base = {"patron_de_novela_viral": PATRON, "historia": s["guide_story"], "reglas": s["guide_rules"], "prohibido": s["guide_forbidden"],
+                "arco": [{"dia": d["dia"], "ficha_actual": d["texto"][:1500]} for d in days],
+                "guiones_ya_publicados_NO_contradecir": [{"titulo": p["title"], "guion": p["script"][:2500]} for p in pub[-3:]],
+                "lo_que_dicen_los_datos": extra,
+                "encargo": "Reescribe las fichas pedidas manteniendo la misma historia, los mismos hechos clave y el mismo final de serie, "
+                           "pero reorganizadas con el patrón de novela viral (acción en el segundo 0, lo que está en juego en L01-L02, 3-4 escenarios, premio a mitad, segundo misterio y corte en seco)."}
+        new = {}
+        for i in range(0, len(todo), BATCH):
+            chunk = todo[i:i + BATCH]
+            _set(step=f"Rehaciendo las partes {chunk[0]['dia']}–{chunk[-1]['dia']}…", done=i, total=len(todo))
+            res = analyzer._ask(DAYS_SYSTEM, json.dumps({**base, "desarrolla_estos": [d["dia"] for d in chunk]}, ensure_ascii=False),
+                                max_tokens=5500, model=generator.GEN_MODEL, extra=guia.NO_THINK)
+            for d in res.get("dias") or []:
+                if isinstance(d, dict) and str(d.get("dia", "")).isdigit():
+                    new[int(d["dia"])] = d
+        if not new:
+            raise ValueError("La IA no devolvió ninguna ficha.")
+        last = days[-1]["dia"]
+        out = []
+        for d in days:
+            if d["dia"] in new:
+                out.append(_ficha({**new[d["dia"]], "dia": d["dia"], "ultimo": d["dia"] == last}).replace("Parte ", label + " ", 1))
+            else:
+                out.append(d["texto"].strip())
+        db.query("UPDATE series SET guide = %s, guide_at = now() WHERE id = %s", (((pre.strip() + "\n\n") if pre.strip() else "") + "\n\n".join(out), series_id))
+        _set(running=False, error=None, series_id=series_id, name=s["name"], step="Lista", done=len(new), total=len(todo))
+    except Exception as exc:
+        _set(running=False, error=str(exc)[:600], series_id=None)
+
+
+def start_rebuild(series_id, desde):
+    _set(running=True, error=None, series_id=None, name="", step="Empezando…", done=0, total=0)
+    threading.Thread(target=_rebuild, args=(series_id, desde), daemon=True).start()

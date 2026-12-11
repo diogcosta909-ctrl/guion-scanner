@@ -13,6 +13,9 @@
 <form method="post" action="{{ url_for('guia_revisar', sid=serie.id, campo=sec) }}" data-busy="El agente está leyendo los 21 días… (puede tardar un minuto)"><button class="btn sec" type="submit">🔍 Revisar con su agente</button></form>
 {% set rp = (serie.guide_review or {}).get('partes', {}).get(sec) %}{% if rp %}<p>{{ rp.resumen }}</p>{% if rp.problemas %}<ul class="pts bad">{% for x in rp.problemas %}<li>{% if x.dia %}Día {{ x.dia }}: {% endif %}{{ x.motivo }}{% if x.arreglo %} → <i>{{ x.arreglo }}</i>{% endif %}</li>{% endfor %}</ul>{% else %}<p class="sub">✓ Sin problemas.</p>{% endif %}{% endif %}</div>
 {% else %}
+{% if serie and serie.guide and 'corte en seco' in serie.guide %}<form class="card" method="post" action="{{ url_for('guia_rehacer', sid=serie.id) }}" data-busy="Lanzando…">
+<h2>🔁 Rehacer partes con el patrón viral</h2><p class="sub">Reescribe las fichas de las partes que aún no has publicado: acción en el segundo 0, lo que está en juego en L01-L02, 3-4 escenarios, premio a mitad, segundo misterio y corte en seco. Mantiene la historia y no contradice lo ya publicado.</p>
+<label>Desde la parte</label><input type="number" name="desde" min="1" value="2"><button class="btn" type="submit" style="margin-top:8px">🔁 Rehacer</button></form>{% endif %}
 <form class="card" method="post" data-busy="Enviando…">
 <label>Serie a la que pertenece</label>{{ series_field(names, serie.name if serie else '') }}
 <label>Pega la guía entera (todos los días con su dilema)</label>

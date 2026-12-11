@@ -446,6 +446,15 @@ def crear_serie():
                            interrupted=bool(job.get("running")) and not creator.is_running())
 
 
+@app.post("/guia/<int:sid>/rehacer")
+def guia_rehacer(sid):
+    if creator.is_running():
+        flash("Ya hay un trabajo de series en marcha; espera a que termine.")
+    else:
+        creator.start_rebuild(sid, max(1, request.form.get("desde", type=int) or 1))
+    return redirect(url_for("crear_serie"))
+
+
 @app.get("/crear-serie/estado")
 def crear_serie_estado():
     job = creator.status()

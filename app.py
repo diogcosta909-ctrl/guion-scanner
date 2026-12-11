@@ -1038,7 +1038,7 @@ def generacion_final(gid, idx):
         return redirect(url_for("generacion", gid=gid))
     m = re.match(r"\[Episodio (\d+)\]", g["idea"] or "")
     changes, lessons = generator.save_edit(g["series_id"], gid, int(m.group(1)) if m else None, generator.assemble(v), final)
-    generator.calibrar()
+    generator.calibrar(g["series_id"])
     sc = generator.score_variant(body, db.get_settings())
     pred = {"score": sc.get("score"), "model": v.get("pred") or {}}
     kit, n_pub = dict(v.get("kit") or {}), 0
@@ -1258,10 +1258,16 @@ def diagnostico():
     else:
         add("ok", "Duraciones", "La duración de todos los vídeos con curva exacta coincide con TikTok.")
     wps = insights.measured_wps(data)
+    por_serie = []
+    for sid, nombre in {(r["series_id"], r["series"]) for r in data}:
+        w = insights.measured_wps(data, sid)
+        if w and wps and abs(w - wps) >= 0.1 and len([r for r in data if r["series_id"] == sid and r.get("ret_src") == "tiktok"]) >= 3:
+            por_serie.append(f"{nombre}: {w}")
     if wps:
         est = (st["duration_min"] + st["duration_max"]) / 2
         add("ok" if abs(wps - 2.4) < 0.05 else "aviso", f"Ritmo de voz medido: {wps} palabras por segundo",
-            f"El generador ya usa este valor para calcular la duración (antes usaba 2,4 fijo: un guion pensado para {est:.0f} s duraba en realidad {est * 2.4 / wps:.0f} s).")
+            f"Es la mediana de la cuenta. Al generar se usa el ritmo de los últimos vídeos de la propia serie cuando hay 3 o más"
+            + (f" ({'; '.join(sorted(por_serie))})." if por_serie else "."))
     else:
         add("aviso", "Ritmo de voz sin medir", "Hacen falta 10 vídeos con guion y curva exacta; mientras tanto se usa 2,4 palabras por segundo.")
     pend = st.get("exactas_pend") or []

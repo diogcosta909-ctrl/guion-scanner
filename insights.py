@@ -287,13 +287,19 @@ def sin_duplicados(data):
     return [r for r in data if r["id"] in keep]
 
 
-def measured_wps(data=None):
-    """Palabras por segundo reales de tu voz: mediana de guion/duración en los vídeos con curva exacta. None si hay pocos."""
-    vals = []
+def measured_wps(data=None, series_id=None):
+    """Palabras por segundo reales: guion/duración en vídeos con curva exacta. Con 3 o más vídeos de la serie usa sus 5 últimos
+    (cada serie se graba a un ritmo distinto); si no, la mediana de la cuenta. None si hay pocos datos."""
+    vals, propios = [], []
     for r in sin_duplicados(data if data is not None else rows()):
         dur, n = r.get("ep_duration"), (r.get("features") or {}).get("n_words")
         if r.get("ret_src") == "tiktok" and dur and dur >= 30 and n and n >= 60:
             vals.append(n / dur)
+            if series_id is not None and r["series_id"] == series_id:
+                propios.append((r.get("published_at") or r["created_at"], n / dur))
+    if len(propios) >= 3:
+        ult = sorted(v for _, v in sorted(propios)[-5:])
+        return round(ult[len(ult) // 2], 2)
     if len(vals) < 10:
         return None
     vals.sort()

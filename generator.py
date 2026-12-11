@@ -490,17 +490,17 @@ def _refine(v, others, st, deadline, repeated=False, gc=None):
     return cur
 
 
-def calibrar():
-    """Ritmo real de la voz (palabras por segundo medidas en tus vídeos), para que la duración estimada sea la real."""
+def calibrar(series_id=None):
+    """Ritmo real de la voz (palabras por segundo medidas en tus vídeos, mejor los últimos de la misma serie), para que la duración estimada sea la real."""
     try:
-        analyzer.WPS_DEFAULT = insights.measured_wps() or analyzer.WPS_DEFAULT
+        analyzer.WPS_DEFAULT = insights.measured_wps(series_id=series_id) or analyzer.WPS_DEFAULT
     except Exception:
         pass
 
 
 def generate(series_id, idea, n, st, dia=None):
     started = time.time()
-    calibrar()
+    calibrar(series_id)
     gc = _guide_ctx(series_id, dia)
     if gc:
         n = min(n, 2)

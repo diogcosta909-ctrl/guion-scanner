@@ -110,16 +110,17 @@ def build_prompt(series_id, idea, n, st, dia=None):
             ["VÍDEO SUELTO: no pertenece a ninguna serie. Es una historia completa y cerrada que se entiende sola, sin «Día N» ni continuará. "
              "Personajes, lugar y tema LIBRES: inventa los que mejor sirvan a la idea (no uses a Mateo ni a personajes de las series salvo que la idea lo pida). "
              "Título sin número de día."])
-    parts = [
-        *head,
-        "CHECKLIST:\n" + "\n".join(f"- {l}" for l in str(st["checklist"]).splitlines() if l.strip()),
-    ]
+    try:
+        receta = brain.recipe_parts(series_id)
+    except Exception:
+        receta = []
+    st["libre"] = bool(receta)
+    parts = [*head]
+    if not receta:
+        parts.append("CHECKLIST:\n" + "\n".join(f"- {l}" for l in str(st["checklist"]).splitlines() if l.strip()))
     parts.extend(knowledge_parts())
     parts.extend(edit_parts(series_id))
-    try:
-        parts.extend(brain.recipe_parts(series_id))
-    except Exception:
-        pass
+    parts.extend(receta)
     parts.extend(hook_bank())
     for fn in (brain.autopsy_parts, brain.piece_bank, brain.frame_parts, lambda: brain.fatigue_parts(series_id)):
         try:
@@ -130,7 +131,8 @@ def build_prompt(series_id, idea, n, st, dia=None):
         parts.append(brain.experiment_part(st["exp"], st["exp_arm"]))
     wps = analyzer.WPS_DEFAULT
     parts.append(f"OBJETIVO: el vídeo debe durar MÍNIMO {lo} s y MÁXIMO {hi} s, sin excepciones (se calcula a {wps} palabras por segundo: "
-                 f"suma de TODAS las líneas L entre {int(lo * wps + .999)} y {int(hi * wps)} palabras; cuéntalas antes de responder), giro emocional antes del segundo {st['reveal_max_s']}, lección de {st['lesson_max_s']} s como máximo, "
+                 f"suma de TODAS las líneas L entre {int(lo * wps + .999)} y {int(hi * wps)} palabras; cuéntalas antes de responder), "
+                 + ("" if receta else f"giro emocional antes del segundo {st['reveal_max_s']}, lección de {st['lesson_max_s']} s como máximo, ")
                  + CIERRES.get(cierre, CIERRES["dilema"]))
     if data:
         parts.append("EPISODIOS ANTERIORES (no repitas ideas, escenas ni frases):\n" +
@@ -171,8 +173,8 @@ def build_prompt(series_id, idea, n, st, dia=None):
     parts.append(f"IDEA PARA ESTE EPISODIO: {idea.strip() or 'propón tú una idea nueva y original'}")
     if guide_mode:
         parts.append(f"Escribe {n} variantes del MISMO día de la guía: misma historia y mismo dilema; solo cambia la ejecución (primera línea, orden, gags, frases). "
-                     "En «conflicto» escribe el ángulo de ejecución de cada una. Antes de responder comprueba: ¿la palabra para compartir suena en los primeros 5 s?, "
-                     "¿el fotograma 0 enseña lo que dice la guía?, ¿el problema se dice antes del segundo 2?, ¿no he revelado nada de días siguientes?, ¿el cierre son las dos opciones de la guía?")
+                     "En «conflicto» escribe el ángulo de ejecución de cada una. Antes de responder comprueba: "
+                     "¿no he revelado nada de días siguientes?, ¿el cierre son las dos opciones de la guía?")
     else:
         parts.append(f"Escribe {n} variantes con un CONFLICTO CENTRAL DISTINTO cada una: otra situación, otro giro y otro dilema, no la misma historia contada de otra manera. "
                      "Rellena el campo «conflicto» de cada variante y comprueba que no haya dos iguales.")
@@ -205,6 +207,8 @@ def score_variant(script, st):
              "ok": t.get("lesson_s") is None or t["lesson_s"] <= st["lesson_max_s"],
              "value": "—" if t.get("lesson_s") is None else f"{t['lesson_s']:.0f} s"},
         ]
+    if st.get("libre"):
+        checks = [c for c in checks if not c["label"].startswith(("Giro antes", "Gancho:", "Lección de"))]
     cierre = st.get("cierre") or "dilema"
     if cierre != "dilema":
         checks = [c for c in checks if c["label"] != "Cierra con dilema"]
@@ -287,18 +291,9 @@ def _code_issues(v, gc):
         if len(c) > 25:
             issues.append(f"La opción «{c}» pasa de 25 caracteres")
     body = " ".join(re.sub(r"^L\d+\s+[^:]{1,40}:\s*", "", l.strip()) for l in v["script"].splitlines() if l.strip())
-    m = re.search(r"«([^»]+)»", camp.get("palabra para compartir", ""))
-    if m:
-        head = " ".join(re.sub(r"^L\d+\s+[^:]{1,40}:\s*", "", l.strip()) for l in [x for x in v["script"].splitlines() if x.strip()][:2])
-        if _norm(m.group(1).strip("¡!¿?")) not in _norm(head):
-            issues.append(f"La palabra para compartir «{m.group(1)}» debe sonar en L01 o L02, justo después del gancho")
     esc = re.sub(r"\(.*?\)", "", camp.get("escribe", "")).strip(" .…")
     if len(esc) >= 3 and _norm(esc) not in _norm(body):
         issues.append(f"Tiene que aparecer lo que escribe Mateo: «{esc}»")
-    for w in ("mañana", "repetir", "sígueme", "sigueme"):
-        if re.search(rf"\b{w}\b", _norm(body)) or re.search(rf"\b{w}\b", body.lower()):
-            issues.append(f"Palabra prohibida: «{w}»")
-            break
     return issues
 
 

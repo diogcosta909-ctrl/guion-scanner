@@ -262,6 +262,16 @@ def curve_issues(r):
     return out
 
 
+def curve_state(r):
+    """'sin' (no hay curva), 'dudosa', 'verificada' (cuadra con el tiempo medio visto de TikTok) o 'sin_verificar' (falta ese dato)."""
+    if len(r.get("retention") or []) < 3:
+        return "sin"
+    if curve_issues(r):
+        return "dudosa"
+    dur = r.get("ep_duration") or (r.get("features") or {}).get("duration_s")
+    return "verificada" if (dur and r.get("avg_watch_s")) else "sin_verificar"
+
+
 def missing(r):
     miss = []
     if not (r.get("script") or "").strip():

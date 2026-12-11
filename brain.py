@@ -332,8 +332,8 @@ def recipe(series_id=None):
     rows = []
     for r in insights.rows():
         pts, dur = r.get("retention") or [], r.get("ep_duration") or (r.get("features") or {}).get("duration_s")
-        if len(pts) >= 4 and dur and (r.get("script") or "").strip() and not insights.curve_issues(r):
-            rows.append(r)      # las curvas dudosas no entran en la receta
+        if len(pts) >= 4 and dur and (r.get("script") or "").strip() and insights.curve_state(r) == "verificada":
+            rows.append(r)      # solo curvas que cuadran con el tiempo medio visto de TikTok
     own = [r for r in rows if series_id is not None and r["series_id"] == series_id]
     todos = rows
     # la fórmula se busca en TODOS los vídeos, sean de la serie que sean

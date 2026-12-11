@@ -581,7 +581,7 @@ def comparar():
 
 
 # ---------- vídeos incompletos ----------
-PEND_FILTERS = [("falta", "Falta algo"), ("dudosa", "Curva dudosa"), ("guion", "Sin guion"), ("curva", "Sin curva"), ("media", "Sin media vista"),
+PEND_FILTERS = [("falta", "Falta algo"), ("dudosa", "Curva dudosa"), ("sinverif", "Curva sin verificar"), ("guion", "Sin guion"), ("curva", "Sin curva"), ("media", "Sin media vista"),
                 ("completo", "Sin % completo"), ("publico", "Sin «Para ti»"), ("hechos", "Completos")]
 
 
@@ -593,11 +593,13 @@ def pendientes():
         r["miss"] = insights.missing(r)
         r["n_points"] = len(r.get("retention") or [])
         r["dudas"] = insights.curve_issues(r)
-    shown = {"hechos": [r for r in data if not r["miss"]], "falta": [r for r in data if r["miss"]], "dudosa": [r for r in data if r["dudas"]]}.get(
+        r["cstate"] = insights.curve_state(r)
+    shown = {"hechos": [r for r in data if not r["miss"]], "falta": [r for r in data if r["miss"]], "dudosa": [r for r in data if r["dudas"]],
+             "sinverif": [r for r in data if r["cstate"] == "sin_verificar"]}.get(
         f, [r for r in data if f in r["miss"]])
     shown.sort(key=lambda r: -(r["views"] or 0))
     return render_template("pendientes.html", items=shown, cov=insights.coverage(data), f=f, filters=PEND_FILTERS,
-                           n_dudosas=len([r for r in data if r["dudas"]]), n_releer=len([r for r in data if r["dudas"] and r.get("n_captures")]), relec=_relec_status(),
+                           n_dudosas=len([r for r in data if r["dudas"]]), n_verif=len([r for r in data if r["cstate"] == "verificada"]), n_sinverif=len([r for r in data if r["cstate"] == "sin_verificar"]), n_releer=len([r for r in data if r["dudas"] and r.get("n_captures")]), relec=_relec_status(),
                            por_analizar=len(study.pending('solo')), n_incomplete=study.incomplete(), running=study.is_running(), job=study.status())
 
 

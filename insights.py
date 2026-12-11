@@ -238,7 +238,7 @@ def coverage(data):
 def curve_issues(r):
     """Señales de que la curva guardada está mal leída. Lista vacía = fiable (o no hay curva)."""
     pts = sorted((float(p["t"]), float(p["pct"])) for p in r.get("retention") or [])
-    if len(pts) < 3:
+    if len(pts) < 3 or r.get("ret_src") == "tiktok":      # las curvas exactas de TikTok Studio no se discuten
         return []
     out = []
     dur = r.get("ep_duration") or (r.get("features") or {}).get("duration_s")
@@ -268,6 +268,8 @@ def curve_state(r):
         return "sin"
     if curve_issues(r):
         return "dudosa"
+    if r.get("ret_src") == "tiktok":
+        return "verificada"
     dur = r.get("ep_duration") or (r.get("features") or {}).get("duration_s")
     return "verificada" if (dur and r.get("avg_watch_s")) else "sin_verificar"
 

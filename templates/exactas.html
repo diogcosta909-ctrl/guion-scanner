@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block body %}
+<h1>Curvas exactas de TikTok Studio</h1>
+{% if done is not none %}<div class="card"><b>{{ done|length }} curvas cargadas</b>
+{% for d in done %}<p class="sub">✓ <a href="{{ url_for('episodio', eid=d.id) }}">{{ d.title[:70] }}</a> · {{ d.n }} puntos</p>{% endfor %}
+{% if lost %}<p><b>{{ lost|length }} sin episodio en el scanner</b></p>{% for l in lost %}<p class="sub">✗ {{ l.caption }} ({{ l.n }} puntos)</p>{% endfor %}{% endif %}</div>{% endif %}
+<form class="card" method="post" data-busy="Cargando…"><b>Pegar datos</b>
+<p class="sub">Lista JSON de vídeos con su curva segundo a segundo, leída de TikTok Studio web. Sustituye a las curvas leídas de capturas y cuenta como verificada.</p>
+<textarea name="datos" id="datos" rows="8" required></textarea><p><button class="btn" id="cargar">Cargar curvas</button></p></form>
+{% endblock %}

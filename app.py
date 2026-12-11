@@ -410,6 +410,39 @@ def _releer_bg(ids):
     db.save_settings({"relec_job": st})
 
 
+@app.route("/curvas/exactas", methods=["GET", "POST"])
+def curvas_exactas():
+    """Carga curvas exactas (segundo a segundo) sacadas de TikTok Studio web. Entrada: lista JSON de vídeos."""
+    if request.method == "GET":
+        return render_template("exactas.html", done=None, lost=None)
+    try:
+        items = json.loads(request.form.get("datos") or "[]")
+        assert isinstance(items, list)
+    except Exception:
+        flash("Ese texto no es una lista JSON válida.")
+        return redirect(url_for("curvas_exactas"))
+    eps = insights.rows()
+    by_tt = {str(e["tiktok_id"]): e for e in eps if e.get("tiktok_id")}
+    done, lost = [], []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        ret = [{"t": int(p["t"]), "pct": float(p["pct"])} for p in it.get("retention") or [] if isinstance(p, dict) and "t" in p and "pct" in p]
+        ep = by_tt.get(str(it.get("tiktok_id") or ""))
+        if ep is None and it.get("caption"):
+            ep = _match({"caption": it.get("caption"), "views": it.get("views"), "duration_s": it.get("duration_s")}, eps)
+        if ep is None or len(ret) < 5:
+            lost.append({"caption": (it.get("caption") or str(it.get("tiktok_id") or "?"))[:70], "n": len(ret)})
+            continue
+        d = {k: it.get(k) for k in ("views", "likes", "comments", "shares", "saves", "avg_watch_s", "full_watch_pct", "new_followers", "duration_s")}
+        d.update({"retention": ret, "retention_src": "tiktok", "tiktok_id": str(it.get("tiktok_id") or "")})
+        _insert_snapshot(ep["id"], "tiktok-studio", d)
+        if it.get("tiktok_id") and not ep.get("tiktok_id"):
+            db.query("UPDATE episodes SET tiktok_id = %s WHERE id = %s", (str(it["tiktok_id"]), ep["id"]))
+        done.append({"title": ep["title"], "n": len(ret), "id": ep["id"]})
+    return render_template("exactas.html", done=done, lost=lost)
+
+
 @app.post("/pendientes/releer")
 def pendientes_releer():
     if _relec_status().get("running"):

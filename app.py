@@ -377,6 +377,53 @@ def _insert_snapshot(eid, label, d):
     _refresh_rules()
 
 
+def _save_captures(eid, blobs):
+    """Guarda las capturas (las 6 últimas por vídeo) para poder releer la curva sin volver a subirlas."""
+    try:
+        for b in blobs[:MAX_IMAGES]:
+            db.query("INSERT INTO captures(episode_id, img) VALUES (%s, %s)", (eid, b))
+        db.query("DELETE FROM captures WHERE episode_id = %s AND id NOT IN (SELECT id FROM captures WHERE episode_id = %s ORDER BY id DESC LIMIT 6)", (eid, eid))
+    except Exception:
+        pass
+
+
+def _relec_status():
+    return db.get_settings().get("relec_job") or {}
+
+
+def _releer_bg(ids):
+    st = {"running": True, "total": len(ids), "done": 0, "ok": 0}
+    db.save_settings({"relec_job": st})
+    for eid in ids:
+        try:
+            imgs = [bytes(x["img"]) for x in db.query("SELECT img FROM captures WHERE episode_id = %s ORDER BY id", (eid,))]
+            dur = db.query("SELECT duration_s FROM episodes WHERE id = %s", (eid,), one=True)["duration_s"]
+            data = analyzer.extract_analytics(imgs, duration_hint=dur)
+            if data.get("retention"):
+                _insert_snapshot(eid, "relectura", data)
+                st["ok"] += 1
+        except Exception:
+            pass
+        st["done"] += 1
+        db.save_settings({"relec_job": st})
+    st["running"] = False
+    db.save_settings({"relec_job": st})
+
+
+@app.post("/pendientes/releer")
+def pendientes_releer():
+    if _relec_status().get("running"):
+        flash("Ya hay una relectura en marcha.")
+        return redirect(url_for("pendientes", f="dudosa"))
+    ids = [r["id"] for r in insights.rows() if insights.curve_issues(r) and r.get("n_captures")]
+    if not ids:
+        flash("No hay capturas guardadas de los vídeos con curva dudosa: hay que subirlas de nuevo.")
+        return redirect(url_for("pendientes", f="dudosa"))
+    threading.Thread(target=_releer_bg, args=(ids,), daemon=True).start()
+    flash(f"Releyendo la curva de {len(ids)} vídeos; recarga en un par de minutos.")
+    return redirect(url_for("pendientes", f="dudosa"))
+
+
 def _back(eid):
     if request.form.get("next") == "pendientes":
         return redirect(url_for("pendientes", f=request.form.get("f", "")) + f"#e{eid}")
@@ -391,8 +438,9 @@ def analitica(eid):
     if not files:
         flash("Sube al menos una captura.")
         return _back(eid)
+    blobs = [f.read() for f in files]
     try:
-        data = analyzer.extract_analytics([f.read() for f in files], duration_hint=db.query(
+        data = analyzer.extract_analytics(blobs, duration_hint=db.query(
             "SELECT duration_s FROM episodes WHERE id = %s", (eid,), one=True)["duration_s"])
     except Exception as exc:
         flash(f"No pude leer las capturas: {exc}")
@@ -404,6 +452,7 @@ def analitica(eid):
         flash("No distingo datos en esas capturas. Prueba con la pantalla de analíticas del vídeo (resumen y retención).")
         return _back(eid)
     _insert_snapshot(eid, request.form.get("label"), data)
+    _save_captures(eid, blobs)
     flash("Leído: " + (", ".join(found) or "métricas sueltas") + ".")
     return _back(eid)
 
@@ -532,7 +581,7 @@ def comparar():
 
 
 # ---------- vídeos incompletos ----------
-PEND_FILTERS = [("falta", "Falta algo"), ("guion", "Sin guion"), ("curva", "Sin curva"), ("media", "Sin media vista"),
+PEND_FILTERS = [("falta", "Falta algo"), ("dudosa", "Curva dudosa"), ("guion", "Sin guion"), ("curva", "Sin curva"), ("media", "Sin media vista"),
                 ("completo", "Sin % completo"), ("publico", "Sin «Para ti»"), ("hechos", "Completos")]
 
 
@@ -543,10 +592,12 @@ def pendientes():
     for r in data:
         r["miss"] = insights.missing(r)
         r["n_points"] = len(r.get("retention") or [])
-    shown = {"hechos": [r for r in data if not r["miss"]], "falta": [r for r in data if r["miss"]]}.get(
+        r["dudas"] = insights.curve_issues(r)
+    shown = {"hechos": [r for r in data if not r["miss"]], "falta": [r for r in data if r["miss"]], "dudosa": [r for r in data if r["dudas"]]}.get(
         f, [r for r in data if f in r["miss"]])
     shown.sort(key=lambda r: -(r["views"] or 0))
     return render_template("pendientes.html", items=shown, cov=insights.coverage(data), f=f, filters=PEND_FILTERS,
+                           n_dudosas=len([r for r in data if r["dudas"]]), n_releer=len([r for r in data if r["dudas"] and r.get("n_captures")]), relec=_relec_status(),
                            por_analizar=len(study.pending('solo')), n_incomplete=study.incomplete(), running=study.is_running(), job=study.status())
 
 
@@ -650,13 +701,15 @@ def pendientes_lote():
     skipped = max(0, len(files) - LOTE_MAX)
     blobs = [f.read() for f in files[:LOTE_MAX]]
 
-    def one(b):
+    def one(ib):
         try:
-            return analyzer.extract_analytics([b]), None
+            d = analyzer.extract_analytics([ib[1]])
+            d["_i"] = ib[0]
+            return d, None
         except Exception as exc:
             return None, str(exc)
     with ThreadPoolExecutor(max_workers=4) as pool:
-        res = list(pool.map(one, blobs))
+        res = list(pool.map(one, list(enumerate(blobs))))
     errors = [e for _, e in res if e]
     eps = insights.rows()
     done, lost = [], []
@@ -672,6 +725,7 @@ def pendientes_lote():
             lost.append({"caption": g["ep"]["title"], "n": len(g["items"]), "views": None})
             continue
         _insert_snapshot(g["ep"]["id"], "captura", merged)
+        _save_captures(g["ep"]["id"], [blobs[d["_i"]] for d in g["items"] if d.get("_i") is not None])
         done.append({"ep": g["ep"], "found": found, "n": len(g["items"])})
     return render_template("lote.html", done=done, lost=lost, errors=errors, skipped=skipped, total=len(blobs))
 

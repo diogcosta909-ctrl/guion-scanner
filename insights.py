@@ -45,7 +45,8 @@ SELECT e.id, e.title, e.tiktok_id, e.frame0, e.exp, e.pub, e.study, e.study_sig,
        sn.views, sn.likes, sn.comments, sn.shares, sn.saves,
        sr.avg_watch_s, sr.full_watch_pct, sr.new_followers, sr.revenue, sr.sources,
        COALESCE(sr.fyp_pct, (sr.sources ->> 'for_you')::real) AS fyp_pct,
-       COALESCE(sr.retention, '[]'::jsonb) AS retention, sn.label AS snap_label, sn.taken_at
+       COALESCE(sr.retention, '[]'::jsonb) AS retention, sr.ret_src, sn.label AS snap_label, sn.taken_at,
+       (SELECT count(*) FROM captures c WHERE c.episode_id = e.id) AS n_captures
 FROM episodes e
 JOIN series s ON s.id = e.series_id
 LEFT JOIN LATERAL (SELECT * FROM snapshots WHERE episode_id = e.id ORDER BY taken_at DESC LIMIT 1) sn ON true
@@ -56,7 +57,8 @@ LEFT JOIN LATERAL (SELECT
     (array_agg(fyp_pct ORDER BY taken_at DESC) FILTER (WHERE fyp_pct IS NOT NULL))[1] AS fyp_pct,
     (array_agg(revenue ORDER BY taken_at DESC) FILTER (WHERE revenue IS NOT NULL))[1] AS revenue,
     (array_agg(sources ORDER BY taken_at DESC) FILTER (WHERE sources IS NOT NULL))[1] AS sources,
-    (array_agg(retention ORDER BY taken_at DESC) FILTER (WHERE jsonb_array_length(COALESCE(retention, '[]'::jsonb)) > 0))[1] AS retention
+    (array_agg(retention ORDER BY taken_at DESC) FILTER (WHERE jsonb_array_length(COALESCE(retention, '[]'::jsonb)) > 0))[1] AS retention,
+    (array_agg(raw ->> 'retention_src' ORDER BY taken_at DESC) FILTER (WHERE jsonb_array_length(COALESCE(retention, '[]'::jsonb)) > 0))[1] AS ret_src
   FROM snapshots WHERE episode_id = e.id) sr ON true
 """
 
@@ -230,6 +232,33 @@ def coverage(data):
         out["curve"] += "curva" not in miss
         out["audience"] += "publico" not in miss
         out["complete"] += not miss
+    return out
+
+
+def curve_issues(r):
+    """Señales de que la curva guardada está mal leída. Lista vacía = fiable (o no hay curva)."""
+    pts = sorted((float(p["t"]), float(p["pct"])) for p in r.get("retention") or [])
+    if len(pts) < 3:
+        return []
+    out = []
+    dur = r.get("ep_duration") or (r.get("features") or {}).get("duration_s")
+    if not any(0 < t <= 3 for t, _ in pts):
+        out.append("sin puntos en los 3 primeros segundos")
+    if any(y1 - y0 > 4 for (_, y0), (_, y1) in zip(pts, pts[1:])):
+        out.append("la curva sube en algún tramo")
+    r5 = ret_at([{"t": 0, "pct": 100}] + [{"t": t, "pct": y} for t, y in pts if t > 0], 5)
+    if r5 is not None and r5 >= 85:
+        out.append(f"retiene un {r5:.0f} % a los 5 s (poco creíble)")
+    if dur and pts[-1][0] < 0.7 * dur:
+        out.append("no llega al final del vídeo")
+    avg = r.get("avg_watch_s")
+    if dur and avg and pts[-1][0] >= 0.7 * dur:
+        full = [(0.0, 100.0)] + [(t, y) for t, y in pts if t > 0]
+        area = sum((x1 - x0) * (y0 + y1) / 200 for (x0, y0), (x1, y1) in zip(full, full[1:]))
+        if abs(area - avg) > max(5, 0.3 * avg):
+            out.append(f"no cuadra con el tiempo medio visto ({area:.0f} s según la curva, {avg:.0f} s según TikTok)")
+    if out and r.get("ret_src") == "claude":
+        out.append("fue estimada a ojo, no leída del gráfico")
     return out
 
 

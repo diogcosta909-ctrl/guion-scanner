@@ -13,11 +13,16 @@
 <p class="sub">Fase ①: estudia cada vídeo completo (guion, media, % completo, curva y público) por sí solo; ② y ③ llegan después, en el Playbook. Faltan datos en <b>{{ n_incomplete }}</b> vídeos.</p>
 <p class="st">{% if running %}Estudiando… {{ job.done or 0 }}/{{ job.total or 0 }}{% endif %}</p>
 {% if not running %}<form method="post" action="{{ url_for('estudio_lanzar') }}"><input type="hidden" name="next" value="pendientes"><button class="btn" {{ 'disabled' if not por_analizar }}>① Estudiar {{ por_analizar }} completos</button></form>{% endif %}</div>
+{% if n_dudosas %}<div class="card"><b>📉 {{ n_dudosas }} curvas dudosas</b>
+<p class="sub">Curvas guardadas que no cuadran (sin los primeros segundos, con subidas imposibles o que no coinciden con el tiempo medio visto). No entran en la receta hasta que se corrijan. El scanner no guardaba las capturas antiguas: abre el filtro «Curva dudosa» y vuelve a subir la captura de retención de cada vídeo. Desde ahora las capturas se guardan y se pueden releer con un botón.</p>
+<p class="row"><a class="btn sec sm" href="?f=dudosa">Ver las {{ n_dudosas }}</a>{% if n_releer and not relec.running %}<form method="post" action="{{ url_for('pendientes_releer') }}" style="display:inline"><button class="btn sm">🔁 Releer {{ n_releer }} con captura guardada</button></form>{% endif %}</p>
+{% if relec.running %}<p class="st">Releyendo… {{ relec.done }}/{{ relec.total }}</p>{% endif %}</div>{% endif %}
 <nav class="chips" style="position:static;margin-top:0">{% for k,l in filters %}<a href="?f={{ k }}" class="{{ 'on' if k==f }}">{{ l }}</a>{% endfor %}</nav>
 {% for e in items %}<div class="card pend" id="e{{ e.id }}">{% set link = tt(e) %}<a class="th" {% if link %}href="{{ link }}" target="_blank" rel="noopener"{% else %}href="{{ url_for('episodio', eid=e.id) }}"{% endif %}>{{ cover(e) }}</a><div>
 <h3><a {% if link %}href="{{ link }}" target="_blank" rel="noopener"{% else %}href="{{ url_for('episodio', eid=e.id) }}"{% endif %}>{{ e.title }}</a></h3>
 <span class="sub">{{ e.views|unit(0,'vistas') }} · {{ e.series }}{% if link %} · ▶ abre TikTok · <a href="{{ url_for('episodio', eid=e.id) }}">ficha</a>{% endif %}</span>
 <div class="chk4">{% for k,l in [('guion','guion'),('media','media vista'),('completo','% completo'),('curva','curva'),('publico','público «Para ti»')] %}<span class="pill {{ 'no' if k in e.miss else 'ok' }}">{{ '✗' if k in e.miss else '✓' }} {{ l }}{% if k=='curva' and e.n_points>=3 %} ({{ e.n_points }} pts){% endif %}</span>{% endfor %}<span class="pill">{{ ('$ ' ~ '%.2f'|format(e.revenue)) if e.revenue is not none else '$ —' }}</span></div>
+{% if e.dudas %}<p class="sub" style="color:#f0a35e">📉 Curva dudosa: {{ e.dudas|join('; ') }}.</p>{% endif %}
 {% if 'guion' in e.miss %}<a class="btn sec sm" href="{{ url_for('episodio', eid=e.id) }}#editar">✍ Pegar guion</a>{% endif %}
 {% if e.miss != ['guion'] %}<form method="post" action="{{ url_for('analitica', eid=e.id) }}" enctype="multipart/form-data" data-busy="Leyendo…">
 <input type="hidden" name="next" value="pendientes"><input type="hidden" name="f" value="{{ f }}"><input type="hidden" name="label" value="captura">

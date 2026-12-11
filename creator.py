@@ -161,6 +161,8 @@ def _rebuild(series_id, desde):
             raise ValueError("No hay partes desde ese número.")
         label = days[0]["texto"].split()[0]
         pub = db.query("""SELECT title, script FROM episodes WHERE series_id = %s AND script <> '' ORDER BY created_at""", (series_id,))
+        if desde <= 1:   # se rehace la serie entera: el guion viejo de la Parte 1 ya no manda
+            pub = []
         extra = []
         for fn in (brain.autopsy_parts, generator.hook_bank):
             try:

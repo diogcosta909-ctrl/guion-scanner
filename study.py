@@ -436,7 +436,9 @@ def summarize():
               "confianza": r["study"]["confianza"]} for r in data[:80]]
     manual = [x["text"] for x in db.query("SELECT text FROM rules WHERE source = 'manual' AND active")]
     auto = [i["text"] for i in insights.generate_insights(insights.rows())]
-    raw = analyzer._ask(SUMMARY_SYSTEM, json.dumps({"estudio_por_video": table, "estudio_de_la_cuenta": db.get_settings().get("study_account") or "no disponible", "patrones_numericos": auto, "reglas_manuales": manual}, ensure_ascii=False),
+    _st = db.get_settings()
+    raw = analyzer._ask(SUMMARY_SYSTEM, json.dumps({"estudio_por_video": table, "estudio_de_la_cuenta": db.get_settings().get("study_account") or "no disponible", "patrones_numericos": auto, "reglas_manuales": manual,
+                                                    "duracion_fija": f"El dueño fija la duración en {_st['duration_min']}-{_st['duration_max']} s (monetización). No redactes ninguna regla que proponga otra duración total; las reglas sobre cuándo cae el giro o el dilema deben caber dentro de esa duración."}, ensure_ascii=False),
                         max_tokens=3500, model=MODEL)
 
     def items(k, n):

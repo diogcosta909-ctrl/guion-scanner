@@ -410,37 +410,94 @@ def _releer_bg(ids):
     db.save_settings({"relec_job": st})
 
 
+def _limpiar_exactas():
+    """Quita curvas exactas que quedaron en un episodio que no es el suyo (el id de TikTok no coincide)."""
+    db.query("""DELETE FROM snapshots s USING episodes e WHERE s.episode_id = e.id AND s.label = 'tiktok-studio'
+                AND COALESCE(s.raw ->> 'tiktok_id', '') <> '' AND e.tiktok_id IS NOT NULL AND s.raw ->> 'tiktok_id' <> e.tiktok_id""")
+
+
+def _exacta_guardar(ep, it, ret):
+    d = {k: it.get(k) for k in ("views", "likes", "comments", "shares", "saves", "avg_watch_s", "full_watch_pct", "new_followers", "duration_s")}
+    d.update({"retention": ret, "retention_src": "tiktok", "tiktok_id": str(it.get("tiktok_id") or "")})
+    _insert_snapshot(ep["id"], "tiktok-studio", d)
+    if it.get("tiktok_id"):
+        db.query("UPDATE episodes SET tiktok_id = %s WHERE id = %s AND tiktok_id IS NULL", (str(it["tiktok_id"]), ep["id"]))
+
+
+def _exacta_match(it, libres):
+    """Solo título casi idéntico y mismo «Día/Parte N»; ante la duda, no empareja (se asigna a mano)."""
+    cap = set(_norm(re.split(r"[\n(]", it.get("caption") or "")[0]))
+    tag = _num_tag(it.get("caption"))
+    best, score = None, 0.0
+    if len(cap) >= 4:
+        for e in libres:
+            tw = set(_norm(re.split(r"[\n(]", e["title"])[0]))
+            if len(tw) < 4 or (tag and _num_tag(e["title"]) and _num_tag(e["title"]) != tag):
+                continue
+            sc = len(cap & tw) / max(len(cap), len(tw))
+            if sc > score:
+                best, score = e, sc
+    return best if score >= 0.85 else None
+
+
+def _exactas_view(done=None):
+    pend = db.get_settings().get("exactas_pend") or []
+    libres = [e for e in insights.rows() if not e.get("tiktok_id")]
+    libres.sort(key=lambda e: (e["series"], e["title"]))
+    return render_template("exactas.html", done=done, pend=pend, libres=libres)
+
+
 @app.route("/curvas/exactas", methods=["GET", "POST"])
 def curvas_exactas():
     """Carga curvas exactas (segundo a segundo) sacadas de TikTok Studio web. Entrada: lista JSON de vídeos."""
     if request.method == "GET":
-        return render_template("exactas.html", done=None, lost=None)
+        return _exactas_view()
     try:
         items = json.loads(request.form.get("datos") or "[]")
         assert isinstance(items, list)
     except Exception:
         flash("Ese texto no es una lista JSON válida.")
         return redirect(url_for("curvas_exactas"))
+    _limpiar_exactas()
     eps = insights.rows()
     by_tt = {str(e["tiktok_id"]): e for e in eps if e.get("tiktok_id")}
-    done, lost = [], []
+    libres = [e for e in eps if not e.get("tiktok_id")]
+    pend = {str(x.get("tiktok_id")): x for x in db.get_settings().get("exactas_pend") or []}
+    done = []
     for it in items:
-        if not isinstance(it, dict):
+        if not isinstance(it, dict) or not it.get("tiktok_id"):
             continue
         ret = [{"t": int(p["t"]), "pct": float(p["pct"])} for p in it.get("retention") or [] if isinstance(p, dict) and "t" in p and "pct" in p]
-        ep = by_tt.get(str(it.get("tiktok_id") or ""))
-        if ep is None and it.get("caption"):
-            ep = _match({"caption": it.get("caption"), "views": it.get("views"), "duration_s": it.get("duration_s")}, eps)
-        if ep is None or len(ret) < 5:
-            lost.append({"caption": (it.get("caption") or str(it.get("tiktok_id") or "?"))[:70], "n": len(ret)})
+        if len(ret) < 5:
             continue
-        d = {k: it.get(k) for k in ("views", "likes", "comments", "shares", "saves", "avg_watch_s", "full_watch_pct", "new_followers", "duration_s")}
-        d.update({"retention": ret, "retention_src": "tiktok", "tiktok_id": str(it.get("tiktok_id") or "")})
-        _insert_snapshot(ep["id"], "tiktok-studio", d)
-        if it.get("tiktok_id") and not ep.get("tiktok_id"):
-            db.query("UPDATE episodes SET tiktok_id = %s WHERE id = %s", (str(it["tiktok_id"]), ep["id"]))
-        done.append({"title": ep["title"], "n": len(ret), "id": ep["id"]})
-    return render_template("exactas.html", done=done, lost=lost)
+        tid = str(it["tiktok_id"])
+        ep = by_tt.get(tid) or _exacta_match(it, libres)
+        if ep is None:
+            pend[tid] = {**{k: it.get(k) for k in ("tiktok_id", "caption", "avg_watch_s", "full_watch_pct", "duration_s")}, "retention": ret}
+            continue
+        _exacta_guardar(ep, it, ret)
+        pend.pop(tid, None)
+        libres = [e for e in libres if e["id"] != ep["id"]]
+        done.append({"title": ep["title"], "n": len(ret), "id": ep["id"], "caption": (it.get("caption") or "")[:70]})
+    db.save_settings({"exactas_pend": list(pend.values())})
+    return _exactas_view(done)
+
+
+@app.post("/curvas/exactas/asignar")
+def curvas_exactas_asignar():
+    tid, eid = request.form.get("tiktok_id") or "", request.form.get("eid", type=int)
+    pend = db.get_settings().get("exactas_pend") or []
+    it = next((x for x in pend if str(x.get("tiktok_id")) == tid), None)
+    ep = db.query("SELECT id, title, tiktok_id FROM episodes WHERE id = %s", (eid,), one=True) if eid else None
+    if not it or not ep:
+        flash("Elige un episodio.")
+        return redirect(url_for("curvas_exactas"))
+    if ep["tiktok_id"] and ep["tiktok_id"] != tid:
+        db.query("UPDATE episodes SET tiktok_id = NULL WHERE id = %s", (eid,))
+    _exacta_guardar(ep, it, it["retention"])
+    db.save_settings({"exactas_pend": [x for x in pend if str(x.get("tiktok_id")) != tid]})
+    flash(f"Curva asignada a «{ep['title'][:50]}».")
+    return redirect(url_for("curvas_exactas"))
 
 
 @app.post("/pendientes/releer")

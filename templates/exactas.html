@@ -1,8 +1,13 @@
 {% extends "base.html" %}{% block body %}
 <h1>Curvas exactas de TikTok Studio</h1>
 {% if done is not none %}<div class="card"><b>{{ done|length }} curvas cargadas</b>
-{% for d in done %}<p class="sub">✓ <a href="{{ url_for('episodio', eid=d.id) }}">{{ d.title[:70] }}</a> · {{ d.n }} puntos</p>{% endfor %}
-{% if lost %}<p><b>{{ lost|length }} sin episodio en el scanner</b></p>{% for l in lost %}<p class="sub">✗ {{ l.caption }} ({{ l.n }} puntos)</p>{% endfor %}{% endif %}</div>{% endif %}
+{% for d in done %}<p class="sub">✓ <a href="{{ url_for('episodio', eid=d.id) }}">{{ d.title[:70] }}</a> · {{ d.n }} puntos</p>{% endfor %}</div>{% endif %}
+{% if pend %}<div class="card"><b>{{ pend|length }} curvas sin episodio</b>
+<p class="sub">Leídas de TikTok, pero el scanner no sabe de qué episodio son. Elige el episodio de cada una (salen los que aún no tienen vídeo de TikTok asignado).</p>
+{% for x in pend %}<form method="post" action="{{ url_for('curvas_exactas_asignar') }}" style="margin:10px 0"><input type="hidden" name="tiktok_id" value="{{ x.tiktok_id }}">
+<p style="margin:0 0 4px"><b>{{ (x.caption or x.tiktok_id)[:80] }}</b> <span class="sub">· {{ x.retention|length }} puntos · media {{ x.avg_watch_s }} s</span></p>
+<select name="eid" required><option value="">— elige episodio —</option>{% for e in libres %}<option value="{{ e.id }}">{{ e.series[:18] }} · {{ e.title[:60] }}</option>{% endfor %}</select>
+<button class="btn sm">Asignar</button></form>{% endfor %}</div>{% endif %}
 <form class="card" method="post" data-busy="Cargando…"><b>Pegar datos</b>
 <p class="sub">Lista JSON de vídeos con su curva segundo a segundo, leída de TikTok Studio web. Sustituye a las curvas leídas de capturas y cuenta como verificada.</p>
 <textarea name="datos" id="datos" rows="8" required></textarea><p><button class="btn" id="cargar">Cargar curvas</button></p></form>

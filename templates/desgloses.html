@@ -4,7 +4,8 @@
 <p class="sub">Audio y fotogramas de los vídeos ya montados, sacados del repositorio de producción. El scanner transcribe el audio, reconoce a qué episodio pertenece por lo que se dice, describe la imagen y lo cruza con la curva. Quedan <b>{{ pend }}</b> por desglosar.</p>
 {% if not clave %}<p class="no">Falta la variable ELEVENLABS_API_KEY en Railway: sin ella no se puede transcribir.</p>{% endif %}
 {% if job.running %}<p class="st">Desglosando… {{ job.done }}/{{ job.total }}. Recarga para ver el avance.</p>
-{% elif pend %}<form method="post" action="{{ url_for('desgloses_procesar') }}" class="row" data-busy="Lanzando…"><button class="btn sm" name="n" value="1">Probar con 1</button><button class="btn sec sm">Desglosar los {{ pend }}</button></form>{% endif %}</div>
+{% elif pend %}<p class="row"><form method="post" action="{{ url_for('desgloses_procesar') }}" style="display:inline"><input type="hidden" name="n" value="1"><button class="btn sm">Probar con 1</button></form>
+<form method="post" action="{{ url_for('desgloses_procesar') }}" style="display:inline"><button class="btn sec sm">Desglosar los {{ pend }}</button></form></p>{% endif %}</div>
 {% for p in pk %}<div class="card" style="padding:10px 14px"><b>{{ {'ok': '🟢', 'sin_episodio': '🟡', 'duplicado': '⚪', 'error': '🔴', 'proceso': '⏳'}.get(p.status, '·') }} {{ p.src }}</b> <span class="sub">· {{ p.dur }} s · {{ p.cuts|length }} cortes</span>
 {% if p.status == 'ok' %}<p class="sub">→ <a href="{{ url_for('episodio', eid=p.eid) }}#desglose">{{ p.titulo }}</a> · guion casado {{ p.cov }} %</p>
 {% elif p.status == 'duplicado' %}<p class="sub">Otra versión de «{{ p.titulo }}», que ya está desglosada.</p>

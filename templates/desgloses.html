@@ -3,7 +3,7 @@
 <div class="card"><b>{{ pk|length }} vídeos preparados</b>
 <p class="sub">Audio y fotogramas de los vídeos ya montados, sacados del repositorio de producción. El scanner transcribe el audio, reconoce a qué episodio pertenece por lo que se dice, describe la imagen y lo cruza con la curva. Quedan <b>{{ pend }}</b> por desglosar.</p>
 {% if not clave %}<p class="no">Falta la variable ELEVENLABS_API_KEY en Railway: sin ella no se puede transcribir.</p>{% endif %}
-{% if fallidos and not job.running %}<p class="no">{{ fallidos }} vídeos tienen las medidas y los tiempos, pero les falta el análisis escrito.</p>
+{% if fallidos and not job.running %}<p class="no">{{ fallidos }} vídeos necesitan rehacer el análisis escrito: o falló, o se hizo antes de medir cuánto cambia de verdad la imagen (decía «sin cortes» donde había animación).</p>
 <form method="post" action="{{ url_for('desgloses_reanalizar') }}"><button class="btn sm">✍️ Rehacer el análisis de {{ fallidos }}</button></form>{% endif %}
 {% if job.running %}<p class="st">{{ 'Rehaciendo análisis' if job.que else 'Desglosando' }}… {{ job.done }}/{{ job.total }}. Recarga para ver el avance.</p>
 {% elif pend %}<p class="row"><form method="post" action="{{ url_for('desgloses_procesar') }}" style="display:inline"><input type="hidden" name="n" value="1"><button class="btn sm">Probar con 1</button></form>

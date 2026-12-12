@@ -329,7 +329,7 @@ def desgloses():
     pk = [{**p, **st.get(p["slug"], {})} for p in desglose.packages()]
     eps = sorted(insights.rows(), key=lambda e: (e["series"], e["title"]))
     hechos = {b["episode_id"] for b in db.query("SELECT episode_id FROM breakdowns WHERE status = 'ok'")}
-    return render_template("desgloses.html", pk=pk, job=job, pend=len(desglose.pending_packages()), fallidos=len(desglose.sin_analisis()), eps=[e for e in eps if e["id"] not in hechos], series=db.query("SELECT id, name FROM series ORDER BY name"),
+    return render_template("desgloses.html", pk=pk, job=job, pend=len(desglose.pending_packages()), fallidos=len(set(desglose.sin_analisis()) | set(desglose.sin_quietud())), eps=[e for e in eps if e["id"] not in hechos], series=db.query("SELECT id, name FROM series ORDER BY name"),
                            clave=bool(os.environ.get("ELEVENLABS_API_KEY")))
 
 
@@ -351,7 +351,7 @@ def desgloses_procesar():
 
 @app.post("/desgloses/reanalizar")
 def desgloses_reanalizar():
-    eids = desglose.sin_analisis()
+    eids = sorted(set(desglose.sin_analisis()) | set(desglose.sin_quietud()))
     if (db.get_settings().get("desg_job") or {}).get("running"):
         flash("Ya hay un lote en marcha.")
     elif not eids:

@@ -127,7 +127,9 @@ FRAMES_SYSTEM = """Recibes fotogramas de un vídeo vertical de TikTok, uno por s
 {"planos":[{"t":0,"se_ve":"máximo 14 palabras: qué hay en pantalla y qué hace","texto":"texto escrito visible (rótulos, subtítulos, hoja) o \\"\\"","quien":"personajes visibles o \\"\\""}]}
 Un elemento por fotograma, en el mismo orden y con el mismo segundo."""
 
-ANALISIS_SYSTEM = """Eres el analista de retención de una cuenta de TikTok de series POV. Recibes el DESGLOSE EXACTO de un vídeo: cada línea del guion con su segundo real de inicio y fin y el % de público que quedaba al empezar y al acabar; los cortes de plano; lo que se ve cada segundo; y medidas (silencios, ritmo, reparto de voces). Cruza audio, imagen y curva. No inventes: cita siempre segundo y línea (L##). Si no hay curva, dilo y analiza solo ritmo e imagen. Un vídeo solo da indicios, no causas. Responde solo JSON:
+ANALISIS_SYSTEM = """Eres el analista de retención de una cuenta de TikTok de series POV. Recibes el DESGLOSE EXACTO de un vídeo: cada línea del guion con su segundo real de inicio y fin y el % de público que quedaba al empezar y al acabar; los cortes de plano; lo que se ve cada segundo; y medidas (silencios, ritmo, reparto de voces). Cruza audio, imagen y curva. No inventes: cita siempre segundo y línea (L##). Si no hay curva, dilo y analiza solo ritmo e imagen. Un vídeo solo da indicios, no causas.
+Cuidado con tres cosas: (1) el guion puede traer grafías fonéticas pensadas para la voz sintética («surdo» por «zurdo», tildes raras): NO las comentes ni las trates como errores. (2) «cortes_de_plano_s» son solo cortes secos; el vídeo puede cambiar con animaciones o transiciones suaves: para decir que la imagen está quieta usa «tramos_quietos» e «imagen_quieta_mas_larga_s» de las medidas, nunca la ausencia de cortes. (3) una misma línea no puede salir en «fugas» y en «sostiene».
+Responde solo JSON:
 {"resumen":"2-3 frases: qué hace este vídeo con la atención",
  "primeros_5s":"qué se oye y qué se ve en los 5 primeros segundos, y cuánta gente queda",
  "fugas":[{"s":12,"linea":"L05","se_oye":"...","se_ve":"...","por_que":"hipótesis breve"}],
@@ -149,6 +151,42 @@ def describe_frames(frames):
             if isinstance(p, dict) and analyzer.to_num(p.get("t")) is not None:
                 out.append({"t": int(analyzer.to_num(p["t"])), "se_ve": str(p.get("se_ve") or "")[:160], "texto": str(p.get("texto") or "")[:120], "quien": str(p.get("quien") or "")[:80]})
     return out
+
+
+def visual_change(frames):
+    """Cuánto cambia la imagen de un segundo al siguiente (0-100), comparando los fotogramas. Detecta también
+    transiciones suaves, animaciones y movimientos que el detector de cortes secos no ve."""
+    from io import BytesIO
+    from PIL import Image, ImageChops, ImageStat
+    prev, out = None, []
+    for t, jpg in frames:
+        try:
+            im = Image.open(BytesIO(jpg)).convert("L").resize((48, 85))
+        except Exception:
+            continue
+        if prev is not None:
+            out.append((t, round(ImageStat.Stat(ImageChops.difference(im, prev)).mean[0] / 255 * 100, 1)))
+        prev = im
+    return out
+
+
+def quiet_stats(changes, umbral=2.5):
+    """Tramos en los que la imagen casi no cambia (segundos seguidos por debajo del umbral)."""
+    if not changes:
+        return {}
+    tramos, ini = [], None
+    for t, d in changes:
+        if d < umbral:
+            ini = t - 1 if ini is None else ini
+        elif ini is not None:
+            tramos.append((ini, t - 1))
+            ini = None
+    if ini is not None:
+        tramos.append((ini, changes[-1][0]))
+    largos = sorted(((b - a, a, b) for a, b in tramos if b - a >= 3), reverse=True)
+    return {"segundos_con_cambio_pct": round(sum(1 for _, d in changes if d >= umbral) / len(changes) * 100),
+            "imagen_quieta_mas_larga_s": largos[0][0] if largos else 0,
+            "tramos_quietos": [{"de": a, "a": b} for _, a, b in largos[:5]]}
 
 
 def measures(lines, words, cuts, dur):
@@ -207,6 +245,7 @@ def _finish(eid, ep, ret, dur, words, cuts, frames):
     _set(eid, "proceso", paso="imagen")
     planos = describe_frames(frames) if frames else []
     m = measures(lines, words, cuts, dur)
+    m.update(quiet_stats(visual_change(frames)))
     m["guion_casado_pct"] = round(cov * 100)
     _set(eid, "proceso", paso="análisis")
     try:
@@ -370,6 +409,12 @@ def run_packages(slugs):
         _job_lock.release()
 
 
+def sin_quietud():
+    """Desgloses hechos antes de medir el cambio real de imagen (su análisis de imagen se apoya solo en cortes secos)."""
+    return [b["episode_id"] for b in db.query("SELECT episode_id, data FROM breakdowns WHERE status = 'ok'")
+            if "segundos_con_cambio_pct" not in ((b["data"] or {}).get("medidas") or {})]
+
+
 def sin_analisis():
     """Episodios desglosados cuyo análisis escrito falló (las medidas y los tiempos sí están)."""
     return [b["episode_id"] for b in db.query("SELECT episode_id, data FROM breakdowns WHERE status = 'ok'")
@@ -386,6 +431,9 @@ def reanalyse(eids):
             try:
                 d = get(eid)["data"]
                 ep = db.query("SELECT id, title, script, duration_s FROM episodes WHERE id = %s", (eid,), one=True)
+                slug = next((k for k, v in pkg_state().items() if v.get("eid") == eid and v.get("status") == "ok"), None)
+                if slug and "segundos_con_cambio_pct" not in (d.get("medidas") or {}):
+                    d["medidas"].update(quiet_stats(visual_change(_pkg_frames(slug))))
                 d["analisis"] = analyse(ep, d.get("lines_all") or [], d.get("cuts") or [], d.get("planos") or [], d.get("medidas") or {}, _ret_of(eid))
                 db.query("UPDATE breakdowns SET data = %s, updated_at = now() WHERE episode_id = %s", (db.json_(d), eid))
             except Exception:
@@ -432,7 +480,7 @@ def parts():
         m = i["m"]
         out += (f"- «{i['t']}»" + (f" · {i['views']:.0f} vistas" if i["views"] else "") + (f" · queda {i['r5']:.0f} % a los 5 s" if i["r5"] is not None else "")
                 + f": primera palabra en el s {m.get('primera_palabra_s')}, {m.get('palabras_por_segundo')} palabras/s, línea media {m.get('linea_media_s')} s, "
-                  f"{m.get('cortes_por_10s')} cortes de plano cada 10 s ({m.get('cortes_primeros_5s')} en los 5 primeros), plano más largo {m.get('plano_mas_largo_s')} s, "
+                  f"{m.get('cortes_por_10s')} cortes secos cada 10 s ({m.get('cortes_primeros_5s')} en los 5 primeros), la imagen cambia en el {m.get('segundos_con_cambio_pct', '?')} % de los segundos, imagen quieta más larga {m.get('imagen_quieta_mas_larga_s', '?')} s, "
                   f"voces {m.get('voces_pct')}\n")
     ult = [c for i in items[:3] for c in i["cambios"][:2]]
     if ult:

@@ -329,7 +329,7 @@ def desgloses():
     pk = [{**p, **st.get(p["slug"], {})} for p in desglose.packages()]
     eps = sorted(insights.rows(), key=lambda e: (e["series"], e["title"]))
     hechos = {b["episode_id"] for b in db.query("SELECT episode_id FROM breakdowns WHERE status = 'ok'")}
-    return render_template("desgloses.html", pk=pk, job=job, pend=len(desglose.pending_packages()), eps=[e for e in eps if e["id"] not in hechos], series=db.query("SELECT id, name FROM series ORDER BY name"),
+    return render_template("desgloses.html", pk=pk, job=job, pend=len(desglose.pending_packages()), fallidos=len(desglose.sin_analisis()), eps=[e for e in eps if e["id"] not in hechos], series=db.query("SELECT id, name FROM series ORDER BY name"),
                            clave=bool(os.environ.get("ELEVENLABS_API_KEY")))
 
 
@@ -346,6 +346,19 @@ def desgloses_procesar():
         n = request.form.get("n", type=int)
         threading.Thread(target=desglose.run_packages, args=(slugs[:n] if n else slugs,), daemon=True).start()
         flash(f"Desglosando {len(slugs[:n] if n else slugs)} vídeos. Tarda 1-2 minutos por vídeo; no sincronices ni redespliegues mientras tanto.")
+    return redirect(url_for("desgloses"))
+
+
+@app.post("/desgloses/reanalizar")
+def desgloses_reanalizar():
+    eids = desglose.sin_analisis()
+    if (db.get_settings().get("desg_job") or {}).get("running"):
+        flash("Ya hay un lote en marcha.")
+    elif not eids:
+        flash("Todos los desgloses tienen ya su análisis.")
+    else:
+        threading.Thread(target=desglose.reanalyse, args=(eids,), daemon=True).start()
+        flash(f"Rehaciendo el análisis de {len(eids)} vídeos (solo Claude, sin volver a transcribir). Tarda unos 20 s por vídeo.")
     return redirect(url_for("desgloses"))
 
 

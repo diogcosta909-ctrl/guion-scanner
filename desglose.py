@@ -14,6 +14,7 @@ import db
 import insights
 
 STT_URL = "https://api.elevenlabs.io/v1/speech-to-text"
+NO_THINK = [{"thinking": {"type": "disabled"}}, {"output_config": {"effort": "low"}}]      # respuesta directa, sin gastar la salida en razonar
 MAX_FRAMES = 90
 
 
@@ -186,7 +187,8 @@ def analyse(ep, lines, cuts, planos, m, ret):
                            "publico_al_empezar_pct": pct(l["a"]), "publico_al_acabar_pct": pct(l["b"])} for l in lines],
                "lo_que_se_ve": [{"s": p["t"], "se_ve": p["se_ve"], "texto": p["texto"]} for p in planos],
                "curva": "sin curva de retención" if not ret else {str(t): pct(t) for t in (1, 2, 3, 5, 10, 15, 20, 30, 40, 50, 60) if pct(t) is not None}}
-    raw = analyzer._ask(ANALISIS_SYSTEM, json.dumps(payload, ensure_ascii=False), max_tokens=2500, model=getattr(analyzer, "GEN_MODEL", None))
+    import generator      # aquí dentro: generator importa este módulo
+    raw = analyzer._ask(ANALISIS_SYSTEM, json.dumps(payload, ensure_ascii=False), max_tokens=3500, model=generator.GEN_MODEL, extra=NO_THINK)
     return {"resumen": str(raw.get("resumen") or "")[:600], "primeros_5s": str(raw.get("primeros_5s") or "")[:500],
             "fugas": [x for x in raw.get("fugas") or [] if isinstance(x, dict)][:4], "sostiene": [x for x in raw.get("sostiene") or [] if isinstance(x, dict)][:3],
             "imagen": str(raw.get("imagen") or "")[:500], "cambios": [str(x)[:260] for x in raw.get("cambios") or []][:4]}
@@ -365,6 +367,32 @@ def run_packages(slugs):
             db.save_settings({"desg_job": {"running": True, "total": len(slugs), "done": i}})
     finally:
         db.save_settings({"desg_job": {"running": False, "total": len(slugs), "done": len(slugs)}})
+        _job_lock.release()
+
+
+def sin_analisis():
+    """Episodios desglosados cuyo análisis escrito falló (las medidas y los tiempos sí están)."""
+    return [b["episode_id"] for b in db.query("SELECT episode_id, data FROM breakdowns WHERE status = 'ok'")
+            if str(((b["data"] or {}).get("analisis") or {}).get("resumen") or "").startswith("No pude redactar") or not ((b["data"] or {}).get("analisis") or {}).get("resumen")]
+
+
+def reanalyse(eids):
+    """Rehace solo el análisis escrito con lo ya medido: no vuelve a transcribir ni a mirar fotogramas."""
+    if not _job_lock.acquire(blocking=False):
+        return
+    try:
+        db.save_settings({"desg_job": {"running": True, "total": len(eids), "done": 0, "que": "análisis"}})
+        for i, eid in enumerate(eids, 1):
+            try:
+                d = get(eid)["data"]
+                ep = db.query("SELECT id, title, script, duration_s FROM episodes WHERE id = %s", (eid,), one=True)
+                d["analisis"] = analyse(ep, d.get("lines_all") or [], d.get("cuts") or [], d.get("planos") or [], d.get("medidas") or {}, _ret_of(eid))
+                db.query("UPDATE breakdowns SET data = %s, updated_at = now() WHERE episode_id = %s", (db.json_(d), eid))
+            except Exception:
+                pass
+            db.save_settings({"desg_job": {"running": True, "total": len(eids), "done": i, "que": "análisis"}})
+    finally:
+        db.save_settings({"desg_job": {"running": False, "total": len(eids), "done": len(eids), "que": "análisis"}})
         _job_lock.release()
 
 

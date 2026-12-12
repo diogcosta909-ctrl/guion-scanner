@@ -329,7 +329,7 @@ def desgloses():
     pk = [{**p, **st.get(p["slug"], {})} for p in desglose.packages()]
     eps = sorted(insights.rows(), key=lambda e: (e["series"], e["title"]))
     hechos = {b["episode_id"] for b in db.query("SELECT episode_id FROM breakdowns WHERE status = 'ok'")}
-    return render_template("desgloses.html", pk=pk, job=job, pend=len(desglose.pending_packages()), eps=[e for e in eps if e["id"] not in hechos],
+    return render_template("desgloses.html", pk=pk, job=job, pend=len(desglose.pending_packages()), eps=[e for e in eps if e["id"] not in hechos], series=db.query("SELECT id, name FROM series ORDER BY name"),
                            clave=bool(os.environ.get("ELEVENLABS_API_KEY")))
 
 
@@ -355,8 +355,31 @@ def desgloses_asignar():
     if not eid or not any(p["slug"] == slug for p in desglose.packages()):
         flash("Elige un episodio.")
     else:
-        threading.Thread(target=desglose.process_package, args=(slug, eid, bool(request.form.get("guion"))), daemon=True).start()
+        threading.Thread(target=_desg_bg, args=(slug, eid, bool(request.form.get("guion"))), daemon=True).start()
         flash("Asignado. El desglose de ese vídeo tarda 1-2 minutos.")
+    return redirect(url_for("desgloses"))
+
+
+def _desg_bg(slug, eid, guion):
+    desglose.process_package(slug, eid, guion)
+    try:
+        _rebuild(eid)      # si el guion salió de la transcripción, recalcula sus medidas
+    except Exception:
+        pass
+
+
+@app.post("/desgloses/crear")
+def desgloses_crear():
+    """Crea un episodio nuevo a partir de un vídeo preparado: el guion sale de la transcripción."""
+    slug, title, sid = request.form.get("slug") or "", (request.form.get("title") or "").strip(), request.form.get("series_id", type=int)
+    meta = next((p for p in desglose.packages() if p["slug"] == slug), None)
+    if not meta or not title or not sid:
+        flash("Pon el título y elige la serie.")
+        return redirect(url_for("desgloses"))
+    eid = db.query("INSERT INTO episodes(series_id, title, script, duration_s) VALUES (%s, %s, '', %s) RETURNING id",
+                   (sid, title[:300], int(round(meta["dur"]))), one=True)["id"]
+    threading.Thread(target=_desg_bg, args=(slug, eid, True), daemon=True).start()
+    flash("Episodio creado. El guion sale de la transcripción y el desglose tarda 1-2 minutos. Después asígnale su curva en «Curvas exactas» si la tiene pendiente.")
     return redirect(url_for("desgloses"))
 
 

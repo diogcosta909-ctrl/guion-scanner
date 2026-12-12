@@ -12,5 +12,8 @@
 {% elif p.status == 'error' %}<p class="no">{{ p.error }}</p>
 {% elif p.status == 'sin_episodio' %}<p class="sub">Ningún guion del scanner coincide con el audio (mejor coincidencia {{ p.cov }} %). Se oye: «{{ p.texto }}…»</p>
 <form method="post" action="{{ url_for('desgloses_asignar') }}"><input type="hidden" name="slug" value="{{ p.slug }}"><select name="eid" required><option value="">— es este episodio —</option>{% for e in eps %}<option value="{{ e.id }}">{{ e.series[:16] }} · {{ e.title[:56] }}{{ ' (sin guion)' if not e.script.strip() }}</option>{% endfor %}</select>
-<label class="sub"><input type="checkbox" name="guion" checked style="width:auto"> Si el episodio no tiene guion, usar la transcripción como guion</label> <button class="btn sm">Asignar y desglosar</button></form>{% endif %}</div>{% endfor %}
+<label class="sub"><input type="checkbox" name="guion" checked style="width:auto"> Si el episodio no tiene guion, usar la transcripción como guion</label> <button class="btn sm">Asignar y desglosar</button></form>
+<details style="margin-top:8px"><summary class="sub">O crear un episodio nuevo con este vídeo</summary><form method="post" action="{{ url_for('desgloses_crear') }}"><input type="hidden" name="slug" value="{{ p.slug }}">
+<input name="title" placeholder="Título tal como se publicó" required><select name="series_id" required><option value="">— serie —</option>{% for x in series %}<option value="{{ x.id }}">{{ x.name[:40] }}</option>{% endfor %}</select>
+<button class="btn sec sm">Crear episodio y desglosar</button> <span class="sub">El guion se saca de la transcripción.</span></form></details>{% endif %}</div>{% endfor %}
 {% endblock %}
